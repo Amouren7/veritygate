@@ -34,6 +34,7 @@ from veritygate.ledger import Ledger
 from veritygate.models import CalibrationReport, GateResult, to_iso, utc_now
 
 __all__ = [
+    "FEEDBACK_MARKER",
     "GuardedText",
     "OverclaimBlocked",
     "VerityGate",
@@ -41,6 +42,13 @@ __all__ = [
     "verity_guarded",
     "wrap_openai_client",
 ]
+
+#: Heading that marks an injected calibration block; treated as idempotent.
+FEEDBACK_MARKER = CalibrationFeedbackInjector.HEADING
+#: Resolved predictions required before request-time feedback is offered.
+FEEDBACK_MIN_SAMPLES = 5
+#: Default look-back window for request-time feedback, in days.
+FEEDBACK_DAYS_DEFAULT = 30
 
 
 def _require_text(text: str) -> str:
@@ -229,6 +237,27 @@ class VerityGate:
         result = self.check(text, rewrite=True, agent_id=agent_id, inject_feedback=True)
         return _guarded_text(result, fallback=text)
 
+    def prompt_feedback(self, agent_id: str | None = None, *, days: int = 30) -> str | None:
+        """Calibration prompt section for request-time injection.
+
+        Returns ``None`` until the agent has at least the feedback injector's
+        minimum number of resolved predictions in the window, so callers never
+        inject "no data" or "not enough samples" boilerplate into a prompt.
+        The section is the same block ``VerityGate.brief`` renders, wrapped
+        with the ``## Calibration feedback`` heading and its usage note.
+        """
+        window = FEEDBACK_DAYS_DEFAULT if days is None else _validate_days(days, minimum=1)
+        injector = CalibrationFeedbackInjector(
+            self.ledger,
+            min_samples=FEEDBACK_MIN_SAMPLES,
+            window_days=window,
+        )
+        since = to_iso(utc_now() - timedelta(days=window))
+        report = self._calibration_engine().report(agent_id=agent_id, since=since)
+        if report.n < FEEDBACK_MIN_SAMPLES:
+            return None
+        return injector.prompt_section(agent_id, window_days=window)
+
     def predict(
         self,
         statement: str,
@@ -402,6 +431,22 @@ class _GuardSession:
         if self._injected is not None:
             return self._injected.check(text, rewrite=False)
         return self.facade().check(text, rewrite=False, agent_id=self.agent_id)
+
+    def prompt_feedback(self, days: int) -> str | None:
+        """Calibration prompt section for this session's agent, or ``None``.
+
+        An injected gate participates when it exposes ``prompt_feedback``; a
+        plain test double simply opts out. A failure inside the calibration
+        layer never breaks the caller's request.
+        """
+        source = self._injected if self._injected is not None else self.facade()
+        getter = getattr(source, "prompt_feedback", None)
+        if not callable(getter):
+            return None
+        try:
+            return getter(self.agent_id, days=days)
+        except Exception:  # noqa: BLE001 - injection must never break a request
+            return None
 
     def close(self) -> None:
         if self._facade is not None:
@@ -596,6 +641,34 @@ def _attach_result(target: Any, result: GateResult) -> None:
         return
 
 
+def _inject_feedback(messages: Any, section: str) -> list[Any] | None:
+    """Return a copy of ``messages`` with the calibration section merged in.
+
+    ``None`` means "leave the request unchanged": there are no messages, the
+    value is not a list, some entry is not a mapping, the leading system
+    message has non-text content, or the conversation already carries the
+    :data:`FEEDBACK_MARKER` heading. The caller's list and dicts are never
+    mutated: every returned mapping is a copy.
+    """
+    if not isinstance(messages, list) or not messages:
+        return None
+    if not all(isinstance(item, Mapping) for item in messages):
+        return None
+    for item in messages:
+        if item.get("role") == "system":
+            if FEEDBACK_MARKER in str(item.get("content") or ""):
+                return None
+    injected: list[Any] = [dict(item) for item in messages]
+    first = injected[0]
+    if first.get("role") == "system":
+        content = first.get("content")
+        if not isinstance(content, str):
+            return None
+        first["content"] = "{0}\n\n{1}".format(content, section) if content.strip() else section
+        return injected
+    return [{"role": "system", "content": section}] + injected
+
+
 class _GuardedCompletions:
     """Proxy for ``client.chat.completions``."""
 
@@ -633,6 +706,10 @@ class GuardedOpenAIClient:
     attached where the response object allows attributes, and the most recent
     :class:`~veritygate.models.GateResult` is exposed as ``last_result``. All
     other attributes and methods are delegated to the wrapped client.
+
+    With ``inject_feedback=True`` the calibration prompt section is merged into
+    the outgoing request before the call, and stored on ``last_brief``. The
+    caller's message list is never mutated; a copy is sent instead.
     """
 
     def __init__(
@@ -640,13 +717,18 @@ class GuardedOpenAIClient:
         client: Any,
         *,
         session_factory: Callable[[], _GuardSession],
+        inject_feedback: bool = False,
+        feedback_days: int = FEEDBACK_DAYS_DEFAULT,
     ) -> None:
         self._client = client
         self._session_factory = session_factory
         self._session: _GuardSession | None = None
+        self._inject_feedback = bool(inject_feedback)
+        self._feedback_days = feedback_days
         self._completions = _GuardedCompletions(self)
         self.chat = _GuardedChat(self)
         self.last_result: GateResult | None = None
+        self.last_brief: str | None = None
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
@@ -667,7 +749,20 @@ class GuardedOpenAIClient:
             self._session = self._session_factory()
         return self._session
 
+    def _feedback_section(self) -> str | None:
+        """Request-time calibration section, or ``None`` when not available."""
+        return self._session_for_call().prompt_feedback(self._feedback_days)
+
     def _create_guarded(self, *args: Any, **kwargs: Any) -> Any:
+        if self._inject_feedback:
+            self.last_brief = None
+            section = self._feedback_section()
+            if section:
+                messages = _inject_feedback(kwargs.get("messages"), section)
+                if messages is not None:
+                    kwargs = dict(kwargs)
+                    kwargs["messages"] = messages
+                    self.last_brief = section
         response = self._client.chat.completions.create(*args, **kwargs)
         if kwargs.get("stream"):
             return response
@@ -702,12 +797,21 @@ def wrap_openai_client(
     db: Any = None,
     agent_id: str = "default",
     rewrite: bool = True,
+    inject_feedback: bool = False,
+    feedback_days: int = FEEDBACK_DAYS_DEFAULT,
 ) -> GuardedOpenAIClient:
     """Wrap an OpenAI-style client so completion text passes the gate.
 
     The wrapper is duck-typed and never imports the ``openai`` package: any
     object exposing a callable ``chat.completions.create`` works. Responses are
     mutated in place, so callers keep their existing parsing code.
+
+    ``inject_feedback=True`` (opt-in, default ``False``) merges the agent's
+    calibration prompt section into the request messages - into a leading
+    system message when there is one, otherwise as a new leading system
+    message. Requests are not modified when the history is too short, when the
+    messages cannot be copied safely, or when the section is already present.
+    ``last_brief`` holds the section injected into the most recent request.
     """
     if client is None:
         raise TypeError("client is required")
@@ -715,6 +819,8 @@ def wrap_openai_client(
     completions = getattr(chat, "completions", None)
     if not callable(getattr(completions, "create", None)):
         raise TypeError("client.chat.completions.create must be callable")
+    if inject_feedback:
+        feedback_days = _validate_days(feedback_days, minimum=1)
 
     def factory() -> _GuardSession:
         return _GuardSession(
@@ -725,4 +831,9 @@ def wrap_openai_client(
             rewrite=rewrite,
         )
 
-    return GuardedOpenAIClient(client, session_factory=factory)
+    return GuardedOpenAIClient(
+        client,
+        session_factory=factory,
+        inject_feedback=inject_feedback,
+        feedback_days=feedback_days,
+    )

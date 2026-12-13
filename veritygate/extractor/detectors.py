@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -192,6 +193,348 @@ _DIRECTION_DOWN_RE = re.compile(
     r"drop(?:s|ped)?|fall(?:s)?|decline[sd]?|shrink(?:s)?)(?:\s+by)?\s+(\d+(?:\.\d+)?)\s*%",
     re.IGNORECASE,
 )
+
+# -- unit-aware contradiction vocabulary ------------------------------------
+
+_DURATION_RE = re.compile(
+    r"(?<![A-Za-z0-9.])(?P<value>\d{1,5}(?:\.\d+)?)\s*"
+    r"(?P<unit>days?|weeks?|months?|quarters?|years?)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_DURATION_FACTORS: dict[str, float] = {
+    "day": 1.0,
+    "week": 7.0,
+    "month": 30.0,
+    "quarter": 90.0,
+    "year": 365.0,
+}
+_MONEY_RE = re.compile(
+    r"(?<![A-Za-z0-9.])(?:(?P<prefix>\$|us\$|usd|eur|gbp|\u20ac|\u00a3)\s*)?"
+    r"(?P<number>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"\s*(?P<magnitude>billion|million|thousand|bn|k|m)?"
+    r"(?:\s*(?P<currency>dollars?|usd|euros?|eur|pounds?|gbp))?",
+    re.IGNORECASE,
+)
+_NON_MONEY_UNIT_RE = re.compile(
+    r"\s*(?:users?|customers?|people|persons?|engineers?|staff|headcount|employees?|"
+    r"weeks?|days?|months?|quarters?|years?|hours?|minutes?|seconds?|percent|%)\b",
+    re.IGNORECASE,
+)
+_HEADCOUNT_RE = re.compile(
+    r"(?<![A-Za-z0-9.])(?P<value>\d{1,5}(?:\.\d+)?)\s*"
+    r"(?P<unit>engineers?|people|persons?|staff|headcount|employees?)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_RANGE_BEFORE_RE = re.compile(
+    r"\d[\d,]*(?:\.\d+)?\s*(?:billion|million|thousand|bn|k|m)?\s*"
+    r"(?:to|through|[-\u2013\u2014])\s*$",
+    re.IGNORECASE,
+)
+_RANGE_AFTER_RE = re.compile(
+    r"^\s*(?:to|through|[-\u2013\u2014])\s*"
+    r"(?:\$|us\$|usd\s*|eur\s*|gbp\s*|\u20ac|\u00a3)?\s*\d",
+    re.IGNORECASE,
+)
+_CURRENCY_PREFIX: dict[str, str] = {
+    "$": "USD",
+    "us$": "USD",
+    "usd": "USD",
+    "\u20ac": "EUR",
+    "eur": "EUR",
+    "\u00a3": "GBP",
+    "gbp": "GBP",
+}
+_CURRENCY_SUFFIX: dict[str, str] = {
+    "dollar": "USD",
+    "dollars": "USD",
+    "usd": "USD",
+    "euro": "EUR",
+    "euros": "EUR",
+    "eur": "EUR",
+    "pound": "GBP",
+    "pounds": "GBP",
+    "gbp": "GBP",
+}
+_MAGNITUDES: dict[str, float] = {
+    "billion": 1e9,
+    "million": 1e6,
+    "thousand": 1e3,
+    "bn": 1e9,
+    "k": 1e3,
+    "m": 1e6,
+}
+
+#: Function words, generic verbs, units and modifiers removed before a
+#: quantity's subject is compared with another quantity's subject.
+_QUANTITY_SUBJECT_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "a",
+        "about",
+        "all",
+        "almost",
+        "also",
+        "an",
+        "and",
+        "another",
+        "any",
+        "approximately",
+        "are",
+        "around",
+        "as",
+        "at",
+        "be",
+        "been",
+        "being",
+        "best",
+        "between",
+        "both",
+        "budget",
+        "budgeted",
+        "budgets",
+        "but",
+        "by",
+        "can",
+        "complete",
+        "completed",
+        "completes",
+        "cost",
+        "costs",
+        "could",
+        "current",
+        "currently",
+        "day",
+        "days",
+        "did",
+        "do",
+        "does",
+        "done",
+        "down",
+        "each",
+        "earlier",
+        "employee",
+        "employees",
+        "engineer",
+        "engineers",
+        "ensure",
+        "ensures",
+        "estimate",
+        "estimated",
+        "estimates",
+        "eur",
+        "every",
+        "expect",
+        "expected",
+        "expects",
+        "finish",
+        "finished",
+        "finishes",
+        "first",
+        "for",
+        "forecast",
+        "forecasted",
+        "from",
+        "get",
+        "gets",
+        "give",
+        "gives",
+        "got",
+        "grow",
+        "grew",
+        "grows",
+        "had",
+        "has",
+        "have",
+        "having",
+        "he",
+        "headcount",
+        "her",
+        "him",
+        "his",
+        "hour",
+        "hours",
+        "how",
+        "i",
+        "if",
+        "in",
+        "increase",
+        "increased",
+        "increases",
+        "is",
+        "it",
+        "its",
+        "just",
+        "land",
+        "landed",
+        "lands",
+        "later",
+        "least",
+        "less",
+        "made",
+        "make",
+        "makes",
+        "may",
+        "might",
+        "minute",
+        "minutes",
+        "month",
+        "months",
+        "more",
+        "most",
+        "must",
+        "nearly",
+        "need",
+        "needed",
+        "needs",
+        "no",
+        "not",
+        "now",
+        "of",
+        "on",
+        "only",
+        "or",
+        "other",
+        "otherwise",
+        "our",
+        "over",
+        "people",
+        "per",
+        "percent",
+        "person",
+        "persons",
+        "plan",
+        "planned",
+        "plans",
+        "price",
+        "priced",
+        "prices",
+        "project",
+        "projected",
+        "projects",
+        "put",
+        "puts",
+        "quarter",
+        "quarters",
+        "quote",
+        "quoted",
+        "quotes",
+        "reach",
+        "reached",
+        "reaches",
+        "reduce",
+        "reduced",
+        "reduces",
+        "remain",
+        "remaining",
+        "remains",
+        "report",
+        "reported",
+        "reports",
+        "require",
+        "required",
+        "requires",
+        "roughly",
+        "same",
+        "second",
+        "shall",
+        "she",
+        "ship",
+        "shipped",
+        "ships",
+        "should",
+        "show",
+        "showed",
+        "shows",
+        "so",
+        "some",
+        "spend",
+        "spending",
+        "spends",
+        "spent",
+        "staff",
+        "stay",
+        "stays",
+        "still",
+        "take",
+        "taken",
+        "takes",
+        "tentative",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "these",
+        "they",
+        "third",
+        "this",
+        "those",
+        "thousand",
+        "through",
+        "to",
+        "took",
+        "total",
+        "under",
+        "unless",
+        "up",
+        "us",
+        "usd",
+        "was",
+        "we",
+        "week",
+        "weeks",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "will",
+        "with",
+        "without",
+        "would",
+        "year",
+        "years",
+        "you",
+        "your",
+    }
+)
+
+
+@dataclass(frozen=True)
+class _Quantity:
+    """One normalised quantity extracted from a sentence."""
+
+    family: str
+    value: float
+    start: int
+    end: int
+    text: str
+
+
+def _normalise_duration_unit(unit: str) -> str:
+    lowered = unit.lower()
+    if lowered.endswith("s") and lowered[:-1] in _DURATION_FACTORS:
+        return lowered[:-1]
+    return lowered
+
+
+def _quantity_in_range(sentence: str, start: int, end: int) -> bool:
+    """True when the quantity is one end of an explicit range."""
+    if _RANGE_BEFORE_RE.search(sentence[:start]):
+        return True
+    return bool(_RANGE_AFTER_RE.match(sentence[end:]))
+
+
+def _subject_tokens(sentence: str, position: int) -> frozenset[str]:
+    """Content words immediately before a quantity, used as its subject."""
+    words = re.findall(r"[A-Za-z][A-Za-z0-9_-]*", sentence[:position])
+    tail = [word.lower() for word in words[-8:]]
+    return frozenset(
+        word
+        for word in tail
+        if len(word) > 1 and word not in _QUANTITY_SUBJECT_STOPWORDS
+    )
 
 
 def _overlaps(first: tuple[int, int], second: tuple[int, int]) -> bool:
@@ -523,6 +866,7 @@ class OverclaimDetector:
                         )
                     )
         found.extend(self._direction_conflicts(text))
+        found.extend(self._unit_conflicts(text))
         return found
 
     def _direction_conflicts(self, text: str) -> list[Violation]:
@@ -564,6 +908,141 @@ class OverclaimDetector:
                     )
                 )
         return found
+
+    def _quantities(self, sentence: str) -> list[_Quantity]:
+        """Parse normalised duration, money and headcount quantities."""
+        found: list[_Quantity] = []
+        for match in _DURATION_RE.finditer(sentence):
+            start, end = match.span()
+            if _quantity_in_range(sentence, start, end):
+                continue
+            unit = _normalise_duration_unit(match.group("unit"))
+            factor = _DURATION_FACTORS.get(unit)
+            if factor is None:
+                continue
+            found.append(
+                _Quantity(
+                    "duration",
+                    float(match.group("value")) * factor,
+                    start,
+                    end,
+                    sentence[start:end],
+                )
+            )
+        for match in _MONEY_RE.finditer(sentence):
+            start, end = match.span()
+            prefix = match.group("prefix")
+            magnitude = match.group("magnitude")
+            suffix_currency = match.group("currency")
+            if not (prefix or magnitude or suffix_currency):
+                continue
+            if magnitude and end < len(sentence) and sentence[end].isalpha():
+                continue
+            if not prefix and not suffix_currency:
+                if _NON_MONEY_UNIT_RE.match(sentence[end:]):
+                    continue
+            if prefix:
+                currency = _CURRENCY_PREFIX.get(prefix.lower())
+            elif suffix_currency:
+                currency = _CURRENCY_SUFFIX.get(suffix_currency.lower())
+            else:
+                currency = "USD"
+            if currency is None:
+                continue
+            if _quantity_in_range(sentence, start, end):
+                continue
+            factor = _MAGNITUDES.get(magnitude.lower(), 1.0) if magnitude else 1.0
+            value = float(match.group("number").replace(",", "")) * factor
+            found.append(
+                _Quantity(f"money:{currency}", value, start, end, sentence[start:end])
+            )
+        for match in _HEADCOUNT_RE.finditer(sentence):
+            start, end = match.span()
+            if _quantity_in_range(sentence, start, end):
+                continue
+            found.append(
+                _Quantity(
+                    "headcount",
+                    float(match.group("value")),
+                    start,
+                    end,
+                    sentence[start:end],
+                )
+            )
+        found.sort(key=lambda item: item.start)
+        return found
+
+    def _unit_conflicts(self, text: str) -> list[Violation]:
+        """Flag same-subject quantities in one unit family that differ by 2x."""
+        entries: list[tuple[int, str, _Quantity]] = []
+        for index, (start, _end, sentence) in enumerate(
+            self._extractor.split_sentences(text)
+        ):
+            if self._is_conditional(sentence):
+                continue
+            for quantity in self._quantities(sentence):
+                entries.append((start, sentence, quantity))
+        found: list[Violation] = []
+        flagged: set[tuple[int, int]] = set()
+        for first_index in range(len(entries)):
+            base_a, sentence_a, first = entries[first_index]
+            for second_index in range(first_index + 1, len(entries)):
+                base_b, sentence_b, second = entries[second_index]
+                if first.family != second.family:
+                    continue
+                if first.value <= 0.0 or second.value <= 0.0:
+                    continue
+                larger = max(first.value, second.value)
+                smaller = min(first.value, second.value)
+                if larger / smaller < 2.0 - 1e-9:
+                    continue
+                if not self._same_unit_subject(
+                    sentence_a, first, sentence_b, second
+                ):
+                    continue
+                position_a = base_a + first.start
+                position_b = base_b + second.start
+                if position_b >= position_a:
+                    later_base, later, earlier = base_b, second, first
+                else:
+                    later_base, later, earlier = base_a, first, second
+                span = (later_base + later.start, later_base + later.end)
+                if span in flagged:
+                    continue
+                flagged.add(span)
+                label = "money"
+                if first.family == "duration":
+                    label = "duration"
+                elif first.family == "headcount":
+                    label = "headcount"
+                violation = self._make(
+                    text, later_base, (later.start, later.end), OverclaimPattern.INTERNAL_CONTRADICTION
+                )
+                violation.message = (
+                    f"Conflicting {label} figures for the same subject: "
+                    f"{earlier.text} versus {later.text}."
+                )
+                violation.suggestion = (
+                    "Reconcile the two figures or state the measurement basis."
+                )
+                found.append(violation)
+        return found
+
+    def _same_unit_subject(
+        self,
+        first_sentence: str,
+        first: _Quantity,
+        second_sentence: str,
+        second: _Quantity,
+    ) -> bool:
+        first_tokens = _subject_tokens(first_sentence, first.start)
+        second_tokens = _subject_tokens(second_sentence, second.start)
+        if first_tokens and second_tokens:
+            if first_tokens <= second_tokens or second_tokens <= first_tokens:
+                return True
+        first_metric = self._metric_of(first_sentence)
+        second_metric = self._metric_of(second_sentence)
+        return bool(first_metric and first_metric == second_metric)
 
     @staticmethod
     def _is_conditional(sentence: str) -> bool:

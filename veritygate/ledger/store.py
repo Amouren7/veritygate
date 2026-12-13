@@ -17,6 +17,15 @@ from mutable rows: re-verifying a prediction appends a second verification event
 and only the latest one defines the current status, while the earlier
 verification stays in the audit trail.
 
+Reads are served from two derived projection tables
+(``predictions_projection`` and ``verifications_projection``) so listing the
+ledger never has to decode and replay the whole event log in Python. The
+projections are a pure cache: ``events`` stays the single source of truth, the
+hash chain is computed only from event rows, and the projection tables are
+deliberately mutable so they can be rebuilt. Every append writes the event and
+the projection row in one transaction; :meth:`Ledger.audit` verifies that the
+two agree, and :meth:`Ledger.rebuild_projections` repairs drift.
+
 The connection is shared by the FastAPI server, so every statement is guarded by
 a re-entrant lock and the SQLite connection is opened with
 ``check_same_thread=False`` and a 5 second busy timeout.
@@ -90,6 +99,44 @@ BEFORE DELETE ON events
 BEGIN
     SELECT RAISE(ABORT, 'veritygate ledger is append-only: DELETE on events is forbidden');
 END;
+
+CREATE TABLE IF NOT EXISTS predictions_projection (
+    prediction_id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL UNIQUE,
+    agent_id TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    statement TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    horizon TEXT NOT NULL DEFAULT '',
+    metric TEXT NOT NULL DEFAULT '',
+    target TEXT NOT NULL DEFAULT '',
+    evidence_refs_json TEXT NOT NULL,
+    metadata_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    prev_hash TEXT NOT NULL,
+    record_hash TEXT NOT NULL,
+    schema_version INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS verifications_projection (
+    verification_id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL UNIQUE,
+    prediction_id TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    observed TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    verified_at TEXT NOT NULL,
+    prev_hash TEXT NOT NULL,
+    record_hash TEXT NOT NULL,
+    schema_version INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_predictions_projection_agent_domain
+    ON predictions_projection(agent_id, domain);
+CREATE INDEX IF NOT EXISTS idx_predictions_projection_horizon
+    ON predictions_projection(horizon);
+CREATE INDEX IF NOT EXISTS idx_verifications_projection_prediction
+    ON verifications_projection(prediction_id);
 """
 
 
@@ -222,57 +269,71 @@ def _resolve_path(path: Any) -> str:
     return str(target)
 
 
-def _prediction_from_event(event: Mapping[str, Any]) -> Prediction:
-    """Rebuild a :class:`Prediction` from one stored prediction event."""
-    payload = event["payload"]
-    seq = event["seq"]
-    required = ("prediction_id", "agent_id", "domain", "statement", "confidence", "created_at")
-    missing = [name for name in required if name not in payload]
-    if missing:
-        raise LedgerError(f"event {seq}: prediction payload is missing {', '.join(missing)}")
+def _prediction_from_projection(row: Mapping[str, Any]) -> Prediction:
+    """Rebuild a :class:`Prediction` from one projection row."""
     try:
+        evidence_refs = json.loads(row["evidence_refs_json"])
+        metadata = json.loads(row["metadata_json"])
         return Prediction(
-            prediction_id=str(payload["prediction_id"]),
-            agent_id=str(payload["agent_id"]),
-            domain=str(payload["domain"]),
-            statement=str(payload["statement"]),
-            confidence=payload["confidence"],
-            created_at=str(payload["created_at"]),
-            prev_hash=str(event["prev_hash"]),
-            record_hash=str(event["record_hash"]),
-            horizon=str(payload.get("horizon") or ""),
-            metric=str(payload.get("metric") or ""),
-            target=str(payload.get("target") or ""),
-            evidence_refs=list(payload.get("evidence_refs") or []),
-            metadata=dict(payload.get("metadata") or {}),
-            schema_version=int(payload.get("schema_version", SCHEMA_VERSION)),
+            prediction_id=str(row["prediction_id"]),
+            agent_id=str(row["agent_id"]),
+            domain=str(row["domain"]),
+            statement=str(row["statement"]),
+            confidence=float(row["confidence"]),
+            created_at=str(row["created_at"]),
+            prev_hash=str(row["prev_hash"]),
+            record_hash=str(row["record_hash"]),
+            horizon=str(row["horizon"]),
+            metric=str(row["metric"]),
+            target=str(row["target"]),
+            evidence_refs=list(evidence_refs or []),
+            metadata=dict(metadata or {}),
+            schema_version=int(row["schema_version"]),
         )
-    except (TypeError, ValueError) as exc:
-        raise LedgerError(f"event {seq}: prediction payload is invalid ({exc})") from exc
+    except (TypeError, ValueError, KeyError, IndexError) as exc:
+        raise LedgerError(
+            "stored prediction projection is corrupt; run rebuild_projections()"
+        ) from exc
 
 
-def _verification_from_event(event: Mapping[str, Any]) -> Verification:
-    """Rebuild a :class:`Verification` from one stored verification event."""
-    payload = event["payload"]
-    seq = event["seq"]
-    required = ("verification_id", "prediction_id", "outcome", "verified_at")
-    missing = [name for name in required if name not in payload]
-    if missing:
-        raise LedgerError(f"event {seq}: verification payload is missing {', '.join(missing)}")
+def _verification_from_projection(row: Mapping[str, Any]) -> Verification:
+    """Rebuild a :class:`Verification` from one projection row."""
     try:
         return Verification(
-            verification_id=str(payload["verification_id"]),
-            prediction_id=str(payload["prediction_id"]),
-            outcome=str(payload["outcome"]),
-            verified_at=str(payload["verified_at"]),
-            prev_hash=str(event["prev_hash"]),
-            record_hash=str(event["record_hash"]),
-            observed=str(payload.get("observed") or ""),
-            note=str(payload.get("note") or ""),
-            schema_version=int(payload.get("schema_version", SCHEMA_VERSION)),
+            verification_id=str(row["verification_id"]),
+            prediction_id=str(row["prediction_id"]),
+            outcome=str(row["outcome"]),
+            verified_at=str(row["verified_at"]),
+            prev_hash=str(row["prev_hash"]),
+            record_hash=str(row["record_hash"]),
+            observed=str(row["observed"]),
+            note=str(row["note"]),
+            schema_version=int(row["schema_version"]),
         )
-    except (TypeError, ValueError) as exc:
-        raise LedgerError(f"event {seq}: verification payload is invalid ({exc})") from exc
+    except (TypeError, ValueError, KeyError, IndexError) as exc:
+        raise LedgerError(
+            "stored verification projection is corrupt; run rebuild_projections()"
+        ) from exc
+
+
+_UNREADABLE = object()
+
+
+def _decode_event_payload(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Decode an event row payload, returning ``None`` when it is unreadable."""
+    try:
+        payload = json.loads(row["payload_json"])
+    except (TypeError, ValueError, KeyError, IndexError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _decode_json_column(row: Mapping[str, Any], column: str) -> Any:
+    """Decode a JSON projection column, returning the ``_UNREADABLE`` sentinel on failure."""
+    try:
+        return json.loads(row[column])
+    except (TypeError, ValueError, KeyError, IndexError):
+        return _UNREADABLE
 
 
 def _build_record(
@@ -327,6 +388,11 @@ class Ledger:
         clock keeps tests deterministic and lets demo seeds backdate events.
     """
 
+    _LATEST_OUTCOME_SQL = (
+        "COALESCE((SELECT v.outcome FROM verifications_projection v "
+        "WHERE v.prediction_id = p.prediction_id ORDER BY v.seq DESC LIMIT 1), 'pending')"
+    )
+
     def __init__(
         self,
         path: str | Path = ":memory:",
@@ -354,6 +420,12 @@ class Ledger:
             self._conn.close()
             self._closed = True
             raise LedgerError(f"cannot initialise ledger at {self._path!r}: {exc}") from exc
+        self._projection_rebuilt = False
+        self._projection_error: str | None = None
+        try:
+            self._sync_projections()
+        except Exception as exc:  # never make a readable ledger unopenable
+            self._projection_error = str(exc)
 
     # ------------------------------------------------------------------
     # lifecycle
@@ -362,6 +434,16 @@ class Ledger:
     def path(self) -> str:
         """The resolved SQLite target, or ``":memory:"``."""
         return self._path
+
+    @property
+    def projection_rebuilt(self) -> bool:
+        """True when the projections were rebuilt on open or by an explicit rebuild."""
+        return self._projection_rebuilt
+
+    @property
+    def projection_error(self) -> str | None:
+        """Reason the automatic projection refresh on open failed, if it did."""
+        return self._projection_error
 
     def close(self) -> None:
         """Close the underlying connection; safe to call more than once."""
@@ -434,6 +516,139 @@ class Ledger:
             ) from exc
 
     # ------------------------------------------------------------------
+    # projection maintenance
+    # ------------------------------------------------------------------
+    def _insert_projection(
+        self,
+        event_type: str,
+        seq: int,
+        payload: Mapping[str, Any],
+        prev_hash: str,
+        record_hash: str,
+    ) -> None:
+        """Insert the derived row for one event inside the caller's transaction."""
+        if event_type == EVENT_PREDICTION:
+            self._insert_prediction_projection(seq, payload, prev_hash, record_hash)
+        elif event_type == EVENT_VERIFICATION:
+            self._insert_verification_projection(seq, payload, prev_hash, record_hash)
+        else:
+            raise LedgerError(f"unknown event type {event_type!r}; cannot project it")
+
+    def _insert_prediction_projection(
+        self,
+        seq: int,
+        payload: Mapping[str, Any],
+        prev_hash: str,
+        record_hash: str,
+    ) -> None:
+        """Write one derived prediction row; the caller owns the transaction."""
+        try:
+            self._conn.execute(
+                "INSERT INTO predictions_projection (prediction_id, seq, agent_id, domain, "
+                "statement, confidence, horizon, metric, target, evidence_refs_json, "
+                "metadata_json, created_at, prev_hash, record_hash, schema_version) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(payload["prediction_id"]),
+                    seq,
+                    str(payload["agent_id"]),
+                    str(payload["domain"]),
+                    str(payload["statement"]),
+                    float(payload["confidence"]),
+                    str(payload.get("horizon") or ""),
+                    str(payload.get("metric") or ""),
+                    str(payload.get("target") or ""),
+                    canonical_json(list(payload.get("evidence_refs") or [])),
+                    canonical_json(dict(payload.get("metadata") or {})),
+                    str(payload["created_at"]),
+                    prev_hash,
+                    record_hash,
+                    int(payload.get("schema_version", SCHEMA_VERSION)),
+                ),
+            )
+        except KeyError as exc:
+            raise LedgerError(f"prediction payload is missing {exc}") from exc
+
+    def _insert_verification_projection(
+        self,
+        seq: int,
+        payload: Mapping[str, Any],
+        prev_hash: str,
+        record_hash: str,
+    ) -> None:
+        """Write one derived verification row; the caller owns the transaction."""
+        try:
+            self._conn.execute(
+                "INSERT INTO verifications_projection (verification_id, seq, prediction_id, "
+                "outcome, observed, note, verified_at, prev_hash, record_hash, schema_version) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(payload["verification_id"]),
+                    seq,
+                    str(payload["prediction_id"]),
+                    str(payload["outcome"]),
+                    str(payload.get("observed") or ""),
+                    str(payload.get("note") or ""),
+                    str(payload["verified_at"]),
+                    prev_hash,
+                    record_hash,
+                    int(payload.get("schema_version", SCHEMA_VERSION)),
+                ),
+            )
+        except KeyError as exc:
+            raise LedgerError(f"verification payload is missing {exc}") from exc
+
+    def _projections_match_events(self) -> bool:
+        """Cheap structural parity test: counts, sequence and record-hash links."""
+        with self._lock:
+            event_counts: dict[str, int] = {}
+            for row in self._conn.execute(
+                "SELECT event_type, COUNT(*) FROM events GROUP BY event_type"
+            ):
+                event_counts[str(row[0])] = int(row[1])
+            expected_predictions = event_counts.get(EVENT_PREDICTION, 0)
+            expected_verifications = event_counts.get(EVENT_VERIFICATION, 0)
+            stored_predictions = int(
+                self._conn.execute("SELECT COUNT(*) FROM predictions_projection").fetchone()[0]
+            )
+            stored_verifications = int(
+                self._conn.execute("SELECT COUNT(*) FROM verifications_projection").fetchone()[0]
+            )
+            if stored_predictions != expected_predictions:
+                return False
+            if stored_verifications != expected_verifications:
+                return False
+            matched_predictions = int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM events e "
+                    "JOIN predictions_projection p ON p.seq = e.seq "
+                    "AND p.prediction_id = e.event_id AND p.record_hash = e.record_hash "
+                    "WHERE e.event_type = ?",
+                    (EVENT_PREDICTION,),
+                ).fetchone()[0]
+            )
+            matched_verifications = int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM events e "
+                    "JOIN verifications_projection v ON v.seq = e.seq "
+                    "AND v.verification_id = e.event_id AND v.record_hash = e.record_hash "
+                    "WHERE e.event_type = ?",
+                    (EVENT_VERIFICATION,),
+                ).fetchone()[0]
+            )
+            return (
+                matched_predictions == expected_predictions
+                and matched_verifications == expected_verifications
+            )
+
+    def _sync_projections(self) -> None:
+        """Rebuild the projections on open when they are missing or structurally stale."""
+        with self._lock:
+            if self._projections_match_events():
+                return
+            self.rebuild_projections()
+
+    # ------------------------------------------------------------------
     # append operations
     # ------------------------------------------------------------------
     def _append(
@@ -458,7 +673,7 @@ class Ledger:
                 ).fetchone()
                 prev_hash = str(row["record_hash"]) if row is not None else GENESIS_HASH
                 record_hash = chain_hash(prev_hash, event_type, dict(payload))
-                self._conn.execute(
+                cursor = self._conn.execute(
                     "INSERT INTO events (event_id, event_type, prediction_id, payload_json, "
                     "prev_hash, record_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
@@ -471,8 +686,13 @@ class Ledger:
                         created_at,
                     ),
                 )
+                seq = int(cursor.lastrowid)
+                self._insert_projection(event_type, seq, dict(payload), prev_hash, record_hash)
                 self._conn.execute("COMMIT")
             except sqlite3.IntegrityError as exc:
+                self._rollback()
+                raise LedgerError(f"cannot append event {event_id!r}: {exc}") from exc
+            except sqlite3.Error as exc:
                 self._rollback()
                 raise LedgerError(f"cannot append event {event_id!r}: {exc}") from exc
             except BaseException:
@@ -645,44 +865,55 @@ class Ledger:
             )
         return events
 
-    def _record_entries(
-        self,
-        reference_date: date,
-        *,
-        now: datetime | None = None,
-        events: list[dict[str, Any]] | None = None,
-    ) -> list[tuple[int, dict[str, Any]]]:
-        """Reconstruct ``(prediction_seq, record)`` pairs from the event log."""
-        moment = now if now is not None else self._now()
-        source = events if events is not None else self._load_events()
-        predictions: dict[str, Prediction] = {}
-        sequences: dict[str, int] = {}
-        verifications: dict[str, list[Verification]] = {}
-        for event in source:
-            if event["event_type"] == EVENT_PREDICTION:
-                prediction = _prediction_from_event(event)
-                key = prediction.prediction_id
-                if key in predictions:
-                    raise LedgerError(
-                        f"event {event['seq']}: duplicate prediction event for {key!r}"
-                    )
-                predictions[key] = prediction
-                sequences[key] = event["seq"]
-                verifications[key] = []
-            elif event["event_type"] == EVENT_VERIFICATION:
-                verification = _verification_from_event(event)
-                bucket = verifications.get(verification.prediction_id)
-                if bucket is not None:
-                    bucket.append(verification)
-        entries: list[tuple[int, dict[str, Any]]] = []
-        for key, prediction in predictions.items():
-            entries.append(
-                (
-                    sequences[key],
-                    _build_record(prediction, verifications[key], moment, reference_date),
+    def _verifications_for(
+        self, prediction_ids: list[str]
+    ) -> dict[str, list[Verification]]:
+        """Load verification projections for a batch of prediction ids.
+
+        Verification rows are returned in append order so the last element is the
+        latest verification for a prediction.
+        """
+        buckets: dict[str, list[Verification]] = {key: [] for key in prediction_ids}
+        if not buckets:
+            return buckets
+        keys = list(buckets)
+        with self._lock:
+            self._ensure_open()
+            for start in range(0, len(keys), 500):
+                chunk = keys[start : start + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = self._conn.execute(
+                    "SELECT * FROM verifications_projection "
+                    f"WHERE prediction_id IN ({placeholders}) ORDER BY seq ASC",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    key = str(row["prediction_id"])
+                    bucket = buckets.get(key)
+                    if bucket is not None:
+                        bucket.append(_verification_from_projection(row))
+        return buckets
+
+    def _records_from_rows(
+        self, rows: list[sqlite3.Row], reference_date: date
+    ) -> list[dict[str, Any]]:
+        """Build public records for projection rows, loading verifications in one query."""
+        if not rows:
+            return []
+        moment = self._now()
+        buckets = self._verifications_for([str(row["prediction_id"]) for row in rows])
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            prediction = _prediction_from_projection(row)
+            records.append(
+                _build_record(
+                    prediction,
+                    buckets.get(prediction.prediction_id, []),
+                    moment,
+                    reference_date,
                 )
             )
-        return entries
+        return records
 
     def _reference_date(self, at: str | datetime | None) -> date:
         """Resolve the reference date for ``due`` calculations."""
@@ -709,13 +940,27 @@ class Ledger:
             ) from exc
 
     def get_prediction(self, prediction_id: str) -> dict[str, Any] | None:
-        """Return the record for one prediction, or ``None`` when unknown."""
+        """Return the record for one prediction, or ``None`` when unknown.
+
+        The lookup is a primary-key read of the derived projection; it never
+        replays the event log.
+        """
         key = _require_text(prediction_id, "prediction_id")
-        entries = self._record_entries(self._reference_date(None))
-        for _seq, record in entries:
-            if record["prediction_id"] == key:
-                return record
-        return None
+        reference = self._reference_date(None)
+        with self._lock:
+            self._ensure_open()
+            row = self._conn.execute(
+                "SELECT * FROM predictions_projection WHERE prediction_id = ?", (key,)
+            ).fetchone()
+        if row is None:
+            return None
+        buckets = self._verifications_for([key])
+        return _build_record(
+            _prediction_from_projection(row),
+            buckets.get(key, []),
+            self._now(),
+            reference,
+        )
 
     def list_predictions(
         self,
@@ -727,33 +972,47 @@ class Ledger:
         limit: int | None = None,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
-        """List reconstructed records, newest first.
+        """List reconstructed records, newest first, from the projection tables.
 
         ``limit`` of ``None`` returns every remaining record; ``limit=0``
         returns none. Ordering is deterministic: creation time descending, then
         append order descending.
         """
-        entries = self._record_entries(self._reference_date(None))
         wanted_status = _normalise_status(status)
-        if wanted_status is not None:
-            entries = [
-                item for item in entries if item[1]["status"] == wanted_status
-            ]
-        if domain is not None:
-            domain_name = _require_text(domain, "domain")
-            entries = [item for item in entries if item[1]["domain"] == domain_name]
-        if agent_id is not None:
-            agent = _require_text(agent_id, "agent_id")
-            entries = [item for item in entries if item[1]["agent_id"] == agent]
-        if due_only:
-            entries = [item for item in entries if item[1]["due"]]
-        entries.sort(key=lambda item: (item[1]["created_at"], item[0]), reverse=True)
+        reference = self._reference_date(None)
         offset_value = _validate_offset(offset)
-        if limit is None:
-            return [record for _seq, record in entries[offset_value:]]
-        limit_value = _validate_limit(limit)
-        selected = entries[offset_value : offset_value + limit_value]
-        return [record for _seq, record in selected]
+        limit_value: int | None = None
+        if limit is not None:
+            limit_value = _validate_limit(limit)
+
+        clauses: list[str] = []
+        params: list[Any] = []
+        if wanted_status is not None:
+            clauses.append(f"{self._LATEST_OUTCOME_SQL} = ?")
+            params.append(wanted_status)
+        if domain is not None:
+            clauses.append("p.domain = ?")
+            params.append(_require_text(domain, "domain"))
+        if agent_id is not None:
+            clauses.append("p.agent_id = ?")
+            params.append(_require_text(agent_id, "agent_id"))
+        if due_only:
+            clauses.append(
+                f"{self._LATEST_OUTCOME_SQL} = 'pending' "
+                "AND p.horizon <> '' AND p.horizon <= ?"
+            )
+            params.append(reference.isoformat())
+
+        sql = "SELECT * FROM predictions_projection p"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY p.created_at DESC, p.seq DESC LIMIT ? OFFSET ?"
+        params.extend([-1 if limit_value is None else limit_value, offset_value])
+
+        with self._lock:
+            self._ensure_open()
+            rows = self._conn.execute(sql, params).fetchall()
+        return self._records_from_rows(list(rows), reference)
 
     def list_due(self, at: str | None = None) -> list[dict[str, Any]]:
         """List pending predictions whose horizon is on or before ``at``.
@@ -762,31 +1021,99 @@ class Ledger:
         then creation time, so the most overdue prediction comes first.
         """
         reference = self._reference_date(at)
-        entries = self._record_entries(reference)
-        due = [item for item in entries if item[1]["due"]]
-        due.sort(key=lambda item: (item[1]["horizon"], item[1]["created_at"], item[0]))
-        return [record for _seq, record in due]
+        sql = (
+            "SELECT * FROM predictions_projection p "
+            f"WHERE {self._LATEST_OUTCOME_SQL} = 'pending' "
+            "AND p.horizon <> '' AND p.horizon <= ? "
+            "ORDER BY p.horizon ASC, p.created_at ASC, p.seq ASC"
+        )
+        with self._lock:
+            self._ensure_open()
+            rows = self._conn.execute(sql, (reference.isoformat(),)).fetchall()
+        return self._records_from_rows(list(rows), reference)
 
     def counts(self) -> dict[str, int]:
-        """Return event and status counters, including ``due`` and ``resolved``."""
-        events = self._load_events()
-        entries = self._record_entries(self._reference_date(None), events=events)
+        """Return event and status counters, including ``due`` and ``resolved``.
+
+        The counters come from the projection tables plus a single ``COUNT(*)``
+        on the events table for the total event count; no payload is decoded.
+        """
+        reference = self._reference_date(None)
+        with self._lock:
+            self._ensure_open()
+            event_total = int(
+                self._conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+            )
+            prediction_total = int(
+                self._conn.execute("SELECT COUNT(*) FROM predictions_projection").fetchone()[0]
+            )
+            verification_total = int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM verifications_projection"
+                ).fetchone()[0]
+            )
+            status_rows = self._conn.execute(
+                "SELECT "
+                f"{self._LATEST_OUTCOME_SQL} AS status, COUNT(*) AS total "
+                "FROM predictions_projection p GROUP BY status"
+            ).fetchall()
+            due_total = int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM predictions_projection p "
+                    f"WHERE {self._LATEST_OUTCOME_SQL} = 'pending' "
+                    "AND p.horizon <> '' AND p.horizon <= ?",
+                    (reference.isoformat(),),
+                ).fetchone()[0]
+            )
+        status_counts = {str(row["status"]): int(row["total"]) for row in status_rows}
         summary: dict[str, int] = {
-            "events": len(events),
-            "predictions": len(entries),
-            "verifications": sum(
-                1 for event in events if event["event_type"] == EVENT_VERIFICATION
-            ),
+            "events": event_total,
+            "predictions": prediction_total,
+            "verifications": verification_total,
         }
         for name in _STATUSES:
-            summary[name] = sum(1 for _seq, record in entries if record["status"] == name)
-        summary["resolved"] = summary["predictions"] - summary["pending"]
-        summary["due"] = sum(1 for _seq, record in entries if record["due"])
+            summary[name] = status_counts.get(name, 0)
+        summary["resolved"] = prediction_total - summary["pending"]
+        summary["due"] = due_total
         return summary
 
     # ------------------------------------------------------------------
     # integrity and export
     # ------------------------------------------------------------------
+    def rebuild_projections(self) -> int:
+        """Rebuild both derived projection tables from the event log.
+
+        The projections are a cache and may be deleted or modified by other
+        tools, so this method recreates them atomically inside one transaction
+        and returns the number of events written. It repairs the drift that
+        :meth:`audit` reports as ``projection:`` errors.
+        """
+        with self._lock:
+            self._ensure_open()
+            self._create_schema()
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                events = self._load_events()
+                self._conn.execute("DELETE FROM predictions_projection")
+                self._conn.execute("DELETE FROM verifications_projection")
+                for event in events:
+                    self._insert_projection(
+                        event["event_type"],
+                        event["seq"],
+                        event["payload"],
+                        event["prev_hash"],
+                        event["record_hash"],
+                    )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._rollback()
+                raise LedgerError(f"cannot rebuild ledger projections: {exc}") from exc
+            except BaseException:
+                self._rollback()
+                raise
+            self._projection_rebuilt = True
+            return len(events)
+
     def audit(self) -> AuditReport:
         """Recompute the chain and report the first broken sequence number.
 
@@ -953,6 +1280,8 @@ class Ledger:
                         f"{prediction_id!r}"
                     )
                     broken.append(seq)
+
+            self._audit_projections(rows, errors)
         except Exception as exc:  # pragma: no cover - defensive guard
             errors.append(f"audit aborted: {exc}")
 
@@ -965,6 +1294,234 @@ class Ledger:
             first_broken_seq=min(broken) if broken else None,
             errors=errors,
         )
+
+    def _audit_projections(
+        self, event_rows: list[sqlite3.Row], errors: list[str]
+    ) -> None:
+        """Compare every projection row with the event that produced it.
+
+        Drift is reported with a ``projection:`` prefix and makes the audit fail;
+        :meth:`rebuild_projections` repairs it. The check is defensive: a
+        malformed projection row becomes an error rather than an exception.
+        """
+        try:
+            with self._lock:
+                if self._closed:
+                    errors.append("projection: ledger is closed, parity not checked")
+                    return
+                prediction_rows = list(
+                    self._conn.execute(
+                        "SELECT * FROM predictions_projection ORDER BY seq ASC"
+                    ).fetchall()
+                )
+                verification_rows = list(
+                    self._conn.execute(
+                        "SELECT * FROM verifications_projection ORDER BY seq ASC"
+                    ).fetchall()
+                )
+        except Exception as exc:
+            errors.append(f"projection: cannot read projection tables ({exc})")
+            return
+
+        drift = 0
+
+        def report(message: str) -> None:
+            nonlocal drift
+            if drift < 50:
+                errors.append(f"projection: {message}")
+            elif drift == 50:
+                errors.append("projection: further drift suppressed after 50 errors")
+            drift += 1
+
+        events_by_seq: dict[int, sqlite3.Row] = {}
+        event_prediction_ids: set[str] = set()
+        expected_prediction_seqs: set[int] = set()
+        expected_verification_seqs: set[int] = set()
+        for row in event_rows:
+            try:
+                seq = int(row["seq"])
+            except (TypeError, ValueError):
+                continue
+            events_by_seq[seq] = row
+            if row["event_type"] == EVENT_PREDICTION:
+                expected_prediction_seqs.add(seq)
+                event_prediction_ids.add(str(row["event_id"]))
+            elif row["event_type"] == EVENT_VERIFICATION:
+                expected_verification_seqs.add(seq)
+
+        if len(prediction_rows) != len(expected_prediction_seqs):
+            report(
+                f"predictions_projection has {len(prediction_rows)} rows but events hold "
+                f"{len(expected_prediction_seqs)} prediction events"
+            )
+        if len(verification_rows) != len(expected_verification_seqs):
+            report(
+                f"verifications_projection has {len(verification_rows)} rows but events hold "
+                f"{len(expected_verification_seqs)} verification events"
+            )
+
+        projected_prediction_seqs: set[int] = set()
+        projected_prediction_ids: set[str] = set()
+        for row in prediction_rows:
+            try:
+                seq = int(row["seq"])
+            except (TypeError, ValueError):
+                report("predictions_projection contains a row with an invalid seq")
+                continue
+            projected_prediction_seqs.add(seq)
+            prediction_key = str(row["prediction_id"])
+            projected_prediction_ids.add(prediction_key)
+            event = events_by_seq.get(seq)
+            if event is None:
+                report(f"prediction {prediction_key!r} has no event at seq {seq}")
+                continue
+            if event["event_type"] != EVENT_PREDICTION:
+                report(
+                    f"seq {seq} holds a {event['event_type']} event but has a "
+                    "prediction projection row"
+                )
+                continue
+            payload = _decode_event_payload(event)
+            if payload is None:
+                report(
+                    f"event {seq} payload is unreadable; prediction projection "
+                    "cannot be verified"
+                )
+                continue
+            try:
+                expected_fields = (
+                    ("prediction_id", prediction_key, str(payload.get("prediction_id"))),
+                    ("agent_id", str(row["agent_id"]), str(payload.get("agent_id"))),
+                    ("domain", str(row["domain"]), str(payload.get("domain"))),
+                    ("statement", str(row["statement"]), str(payload.get("statement"))),
+                    ("horizon", str(row["horizon"]), str(payload.get("horizon") or "")),
+                    ("metric", str(row["metric"]), str(payload.get("metric") or "")),
+                    ("target", str(row["target"]), str(payload.get("target") or "")),
+                    ("created_at", str(row["created_at"]), str(payload.get("created_at"))),
+                    (
+                        "schema_version",
+                        int(row["schema_version"]),
+                        int(payload.get("schema_version", SCHEMA_VERSION)),
+                    ),
+                    ("prev_hash", str(row["prev_hash"]), str(event["prev_hash"])),
+                    ("record_hash", str(row["record_hash"]), str(event["record_hash"])),
+                )
+                stored_confidence = float(row["confidence"])
+                expected_confidence = float(payload.get("confidence"))
+                evidence = _decode_json_column(row, "evidence_refs_json")
+                expected_evidence = list(payload.get("evidence_refs") or [])
+                metadata = _decode_json_column(row, "metadata_json")
+                expected_metadata = dict(payload.get("metadata") or {})
+            except Exception as exc:
+                report(
+                    f"prediction projection at seq {seq} could not be compared ({exc})"
+                )
+                continue
+            for field, stored, expected in expected_fields:
+                if stored != expected:
+                    report(
+                        f"prediction {prediction_key!r} at seq {seq} {field} "
+                        "differs from the event payload"
+                    )
+            if stored_confidence != expected_confidence:
+                report(
+                    f"prediction {prediction_key!r} at seq {seq} confidence "
+                    "differs from the event payload"
+                )
+            if evidence is _UNREADABLE:
+                report(
+                    f"prediction {prediction_key!r} at seq {seq} evidence_refs_json "
+                    "is not valid JSON"
+                )
+            elif evidence != expected_evidence:
+                report(
+                    f"prediction {prediction_key!r} at seq {seq} evidence_refs "
+                    "differ from the event payload"
+                )
+            if metadata is _UNREADABLE:
+                report(
+                    f"prediction {prediction_key!r} at seq {seq} metadata_json "
+                    "is not valid JSON"
+                )
+            elif metadata != expected_metadata:
+                report(
+                    f"prediction {prediction_key!r} at seq {seq} metadata "
+                    "differs from the event payload"
+                )
+
+        projected_verification_seqs: set[int] = set()
+        known_prediction_ids = projected_prediction_ids | event_prediction_ids
+        for row in verification_rows:
+            try:
+                seq = int(row["seq"])
+            except (TypeError, ValueError):
+                report("verifications_projection contains a row with an invalid seq")
+                continue
+            projected_verification_seqs.add(seq)
+            verification_key = str(row["verification_id"])
+            prediction_key = str(row["prediction_id"])
+            if prediction_key not in known_prediction_ids:
+                report(
+                    f"verification {verification_key!r} references unknown "
+                    f"prediction {prediction_key!r}"
+                )
+            event = events_by_seq.get(seq)
+            if event is None:
+                report(f"verification {verification_key!r} has no event at seq {seq}")
+                continue
+            if event["event_type"] != EVENT_VERIFICATION:
+                report(
+                    f"seq {seq} holds a {event['event_type']} event but has a "
+                    "verification projection row"
+                )
+                continue
+            payload = _decode_event_payload(event)
+            if payload is None:
+                report(
+                    f"event {seq} payload is unreadable; verification projection "
+                    "cannot be verified"
+                )
+                continue
+            try:
+                expected_fields = (
+                    (
+                        "verification_id",
+                        verification_key,
+                        str(payload.get("verification_id")),
+                    ),
+                    ("prediction_id", prediction_key, str(payload.get("prediction_id"))),
+                    ("outcome", str(row["outcome"]), str(payload.get("outcome"))),
+                    ("observed", str(row["observed"]), str(payload.get("observed") or "")),
+                    ("note", str(row["note"]), str(payload.get("note") or "")),
+                    (
+                        "verified_at",
+                        str(row["verified_at"]),
+                        str(payload.get("verified_at")),
+                    ),
+                    (
+                        "schema_version",
+                        int(row["schema_version"]),
+                        int(payload.get("schema_version", SCHEMA_VERSION)),
+                    ),
+                    ("prev_hash", str(row["prev_hash"]), str(event["prev_hash"])),
+                    ("record_hash", str(row["record_hash"]), str(event["record_hash"])),
+                )
+            except Exception as exc:
+                report(
+                    f"verification projection at seq {seq} could not be compared ({exc})"
+                )
+                continue
+            for field, stored, expected in expected_fields:
+                if stored != expected:
+                    report(
+                        f"verification {verification_key!r} at seq {seq} {field} "
+                        "differs from the event payload"
+                    )
+
+        for seq in sorted(expected_prediction_seqs - projected_prediction_seqs):
+            report(f"event {seq} has no predictions_projection row")
+        for seq in sorted(expected_verification_seqs - projected_verification_seqs):
+            report(f"event {seq} has no verifications_projection row")
 
     def export_jsonl(self, path: str | Path) -> int:
         """Write one JSON object per event and return the number of lines."""

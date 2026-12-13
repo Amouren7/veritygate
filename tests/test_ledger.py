@@ -6,6 +6,7 @@ ledger; nothing touches the network or a real ledger.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -17,7 +18,7 @@ from typing import Iterator
 import pytest
 
 from veritygate.errors import LedgerError
-from veritygate.ledger import Ledger, LedgerValidationError
+from veritygate.ledger import Ledger, LedgerValidationError, build_anchor, verify_anchor
 from veritygate.models import (
     EVENT_PREDICTION,
     EVENT_VERIFICATION,
@@ -817,3 +818,481 @@ def test_prediction_dataclass_reconstruction_matches_stored_payload(
         assert rebuilt.to_dict() == stored.to_dict()
     finally:
         ledger.close()
+
+
+# ----------------------------------------------------------------------
+# projection tables: derived cache over the event log
+# ----------------------------------------------------------------------
+def test_projection_rows_match_events_after_mixed_operations(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "projection.db", clock=_fixed_clock)
+    try:
+        first = ledger.register_prediction(
+            statement="First projected forecast.",
+            confidence=0.7,
+            horizon="2026-05-01",
+            agent_id="alpha",
+            domain="research_analysis",
+            evidence_refs=["[1]"],
+            metadata={"tag": "one"},
+        )
+        second = ledger.register_prediction(
+            statement="Second projected forecast.", confidence=0.4, agent_id="beta"
+        )
+        ledger.verify_prediction(
+            first.prediction_id, "failed", observed="late", note="first pass"
+        )
+        ledger.verify_prediction(
+            first.prediction_id, "partial", observed="half", note="second pass"
+        )
+        ledger.verify_prediction(second.prediction_id, "void", note="retired")
+
+        with _raw_connection(ledger.path) as probe:
+            probe.row_factory = sqlite3.Row
+            prediction_rows = [
+                dict(row)
+                for row in probe.execute(
+                    "SELECT * FROM predictions_projection ORDER BY seq ASC"
+                )
+            ]
+            verification_rows = [
+                dict(row)
+                for row in probe.execute(
+                    "SELECT * FROM verifications_projection ORDER BY seq ASC"
+                )
+            ]
+            index_names = {
+                row[0]
+                for row in probe.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'index'"
+                )
+            }
+
+        assert len(prediction_rows) == 2
+        assert len(verification_rows) == 3
+        assert {
+            "idx_predictions_projection_agent_domain",
+            "idx_predictions_projection_horizon",
+            "idx_verifications_projection_prediction",
+        } <= index_names
+
+        projected = prediction_rows[0]
+        assert projected["seq"] == 1
+        assert projected["prediction_id"] == first.prediction_id
+        assert projected["statement"] == "First projected forecast."
+        assert projected["confidence"] == 0.7
+        assert projected["horizon"] == "2026-05-01"
+        assert projected["agent_id"] == "alpha"
+        assert projected["domain"] == "research_analysis"
+        assert projected["prev_hash"] == GENESIS_HASH
+        assert projected["record_hash"] == first.record_hash
+        assert json.loads(projected["evidence_refs_json"]) == ["[1]"]
+        assert json.loads(projected["metadata_json"]) == {"tag": "one"}
+        assert [row["outcome"] for row in verification_rows] == [
+            "failed",
+            "partial",
+            "void",
+        ]
+        assert [row["prediction_id"] for row in verification_rows] == [
+            first.prediction_id,
+            first.prediction_id,
+            second.prediction_id,
+        ]
+
+        assert ledger.audit().ok is True
+        assert ledger.rebuild_projections() == ledger.counts()["events"] == 5
+        assert ledger.audit().ok is True
+    finally:
+        ledger.close()
+
+
+def test_reads_use_projections_not_the_event_log(tmp_path: Path, monkeypatch) -> None:
+    ledger = Ledger(tmp_path / "no-scan.db", clock=_fixed_clock)
+    try:
+        prediction = ledger.register_prediction(
+            statement="Projected read forecast.",
+            confidence=0.8,
+            horizon="2026-04-01",
+        )
+        ledger.verify_prediction(prediction.prediction_id, "confirmed")
+
+        def explode() -> None:
+            raise AssertionError("reads must not load the event log")
+
+        monkeypatch.setattr(ledger, "_load_events", explode)
+
+        record = ledger.get_prediction(prediction.prediction_id)
+        assert record is not None
+        assert record["status"] == "confirmed"
+        assert set(record) == RECORD_KEYS
+        assert [
+            item["prediction_id"] for item in ledger.list_predictions()
+        ] == [prediction.prediction_id]
+        assert ledger.list_predictions(status="confirmed")[0]["status"] == "confirmed"
+        assert ledger.list_due() == []
+        counts = ledger.counts()
+        assert counts["events"] == 2
+        assert counts["predictions"] == 1
+        assert counts["verifications"] == 1
+        assert counts["confirmed"] == 1
+        assert counts["pending"] == 0
+    finally:
+        ledger.close()
+
+
+def test_projection_tables_are_rebuilt_on_open(tmp_path: Path) -> None:
+    path = tmp_path / "migrate.db"
+    ledger = Ledger(path, clock=_fixed_clock)
+    prediction = ledger.register_prediction(
+        statement="Migration forecast.", confidence=0.6, horizon="2026-05-01"
+    )
+    ledger.verify_prediction(
+        prediction.prediction_id, "confirmed", observed="on time", note="reviewed"
+    )
+    ledger.close()
+
+    with _raw_connection(path) as probe:
+        probe.execute("DROP TABLE predictions_projection")
+        probe.execute("DROP TABLE verifications_projection")
+
+    reopened = Ledger(path, clock=_fixed_clock)
+    try:
+        assert reopened.projection_rebuilt is True
+        assert reopened.projection_error is None
+        record = reopened.get_prediction(prediction.prediction_id)
+        assert record is not None
+        assert record["status"] == "confirmed"
+        assert record["verification_count"] == 1
+        assert reopened.counts()["verifications"] == 1
+        assert reopened.list_predictions()[0]["statement"] == "Migration forecast."
+        assert reopened.audit().ok is True
+    finally:
+        reopened.close()
+
+    clean = Ledger(path, clock=_fixed_clock)
+    try:
+        assert clean.projection_rebuilt is False
+        assert clean.projection_error is None
+        assert clean.audit().ok is True
+    finally:
+        clean.close()
+
+
+def test_audit_detects_projection_drift_and_rebuild_repairs(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "drift.db", clock=_fixed_clock)
+    try:
+        prediction = ledger.register_prediction(
+            statement="Drift forecast.", confidence=0.5
+        )
+        ledger.verify_prediction(prediction.prediction_id, "confirmed", note="ok")
+        assert ledger.audit().ok is True
+
+        with _raw_connection(ledger.path) as probe:
+            probe.execute(
+                "UPDATE predictions_projection SET statement = ? WHERE prediction_id = ?",
+                ("rewritten after the fact", prediction.prediction_id),
+            )
+            probe.execute(
+                "UPDATE verifications_projection SET outcome = 'failed' "
+                "WHERE prediction_id = ?",
+                (prediction.prediction_id,),
+            )
+
+        drifted = ledger.audit()
+        assert drifted.ok is False
+        projection_errors = [
+            error for error in drifted.errors if error.startswith("projection:")
+        ]
+        assert projection_errors
+        assert any("statement" in error for error in projection_errors)
+        assert any("outcome" in error for error in projection_errors)
+        # The chain itself is untouched, so the first broken seq stays None.
+        assert drifted.first_broken_seq is None
+
+        with _raw_connection(ledger.path) as probe:
+            probe.execute(
+                "DELETE FROM verifications_projection WHERE prediction_id = ?",
+                (prediction.prediction_id,),
+            )
+
+        missing = ledger.audit()
+        assert missing.ok is False
+        assert any(
+            "has no verifications_projection row" in error
+            for error in missing.errors
+        )
+        assert ledger.counts()["confirmed"] == 0
+
+        assert ledger.rebuild_projections() == 2
+        assert ledger.projection_rebuilt is True
+        repaired = ledger.audit()
+        assert repaired.ok is True
+        assert repaired.errors == []
+        record = ledger.get_prediction(prediction.prediction_id)
+        assert record is not None
+        assert record["statement"] == "Drift forecast."
+        assert record["status"] == "confirmed"
+        assert ledger.counts()["confirmed"] == 1
+    finally:
+        ledger.close()
+
+
+def test_projection_failure_rolls_back_the_event(tmp_path: Path, monkeypatch) -> None:
+    ledger = Ledger(tmp_path / "rollback.db", clock=_fixed_clock)
+    try:
+        def explode(*args, **kwargs) -> None:
+            raise RuntimeError("projection write failed")
+
+        monkeypatch.setattr(ledger, "_insert_projection", explode)
+        with pytest.raises(RuntimeError):
+            ledger.register_prediction(
+                statement="Rolled back forecast.", confidence=0.5
+            )
+
+        assert ledger.counts()["events"] == 0
+        assert ledger.counts()["predictions"] == 0
+        assert ledger.audit().ok is True
+
+        monkeypatch.undo()
+        prediction = ledger.register_prediction(
+            statement="Second attempt.", confidence=0.5
+        )
+        assert ledger.get_prediction(prediction.prediction_id) is not None
+        assert ledger.counts()["predictions"] == 1
+    finally:
+        ledger.close()
+
+
+# ----------------------------------------------------------------------
+# external anchor files
+# ----------------------------------------------------------------------
+def test_build_anchor_roundtrip(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "anchor.db", clock=_fixed_clock)
+    try:
+        first = ledger.register_prediction(
+            statement="Anchored forecast.", confidence=0.7, horizon="2026-05-01"
+        )
+        second = ledger.register_prediction(
+            statement="Second anchored forecast.", confidence=0.5
+        )
+        ledger.verify_prediction(
+            first.prediction_id, "failed", observed="late", note="first review"
+        )
+        ledger.verify_prediction(
+            first.prediction_id, "partial", observed="half", note="second review"
+        )
+        ledger.verify_prediction(second.prediction_id, "confirmed")
+
+        directory = tmp_path / "anchor"
+        anchor = build_anchor(ledger, directory)
+        export_path = directory / "ledger.jsonl"
+        anchor_path = directory / "anchor.json"
+        assert export_path.is_file()
+        assert anchor_path.is_file()
+
+        assert anchor["schema_version"] == 1
+        assert anchor["event_count"] == 5
+        assert anchor["prediction_count"] == 2
+        assert anchor["verification_count"] == 3
+        assert anchor["genesis_hash"] == GENESIS_HASH
+        assert anchor["head_hash"] == ledger.audit().head_hash
+        assert anchor["export_file"] == "ledger.jsonl"
+        assert anchor["export_bytes"] == export_path.stat().st_size
+        assert len(anchor["export_sha256"]) == 64
+        assert isinstance(anchor["chain_algorithm"], str)
+        assert anchor["chain_algorithm"]
+        assert anchor["created_at"].endswith("Z")
+
+        loaded = json.loads(anchor_path.read_text(encoding="utf-8"))
+        assert loaded == anchor
+
+        result = verify_anchor(anchor_path, export_path)
+        assert result["ok"] is True
+        assert result["errors"] == []
+        assert result["event_count"] == 5
+        assert result["prediction_count"] == 2
+        assert result["verification_count"] == 3
+        assert result["head_hash"] == anchor["head_hash"]
+        assert result["export_sha256"] == anchor["export_sha256"]
+    finally:
+        ledger.close()
+
+
+def test_anchor_detects_payload_tamper(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "anchor-payload.db", clock=_fixed_clock)
+    try:
+        ledger.register_prediction(statement="First anchored forecast.", confidence=0.6)
+        ledger.register_prediction(statement="Second anchored forecast.", confidence=0.7)
+        directory = tmp_path / "anchor-payload"
+        build_anchor(ledger, directory)
+        export_path = directory / "ledger.jsonl"
+
+        lines = export_path.read_text(encoding="utf-8").splitlines()
+        record = json.loads(lines[1])
+        record["payload"]["statement"] = "rewritten after the fact"
+        lines[1] = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        export_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        result = verify_anchor(directory / "anchor.json", export_path)
+        assert result["ok"] is False
+        assert any("record_hash" in error for error in result["errors"])
+        assert any("sha256" in error for error in result["errors"])
+    finally:
+        ledger.close()
+
+
+def test_anchor_detects_head_tamper(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "anchor-head.db", clock=_fixed_clock)
+    try:
+        ledger.register_prediction(statement="Anchored forecast.", confidence=0.6)
+        directory = tmp_path / "anchor-head"
+        build_anchor(ledger, directory)
+        anchor_path = directory / "anchor.json"
+
+        anchor_doc = json.loads(anchor_path.read_text(encoding="utf-8"))
+        anchor_doc["head_hash"] = "f" * 64
+        anchor_path.write_text(
+            json.dumps(anchor_doc, sort_keys=True), encoding="utf-8"
+        )
+
+        result = verify_anchor(anchor_path, directory / "ledger.jsonl")
+        assert result["ok"] is False
+        assert any("head_hash" in error for error in result["errors"])
+    finally:
+        ledger.close()
+
+
+def test_anchor_detects_record_hash_tamper(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "anchor-hash.db", clock=_fixed_clock)
+    try:
+        ledger.register_prediction(statement="First anchored forecast.", confidence=0.6)
+        ledger.register_prediction(statement="Second anchored forecast.", confidence=0.7)
+        directory = tmp_path / "anchor-hash"
+        build_anchor(ledger, directory)
+        export_path = directory / "ledger.jsonl"
+
+        lines = export_path.read_text(encoding="utf-8").splitlines()
+        record = json.loads(lines[0])
+        record["record_hash"] = "0" * 64
+        lines[0] = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        export_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        result = verify_anchor(directory / "anchor.json", export_path)
+        assert result["ok"] is False
+        assert any(
+            "record_hash does not match the payload" in error
+            for error in result["errors"]
+        )
+        # The following event no longer links to the tampered hash either.
+        assert any("prev_hash" in error for error in result["errors"])
+    finally:
+        ledger.close()
+
+
+def test_anchor_detects_out_of_order_export(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "anchor-order.db", clock=_fixed_clock)
+    try:
+        ledger.register_prediction(statement="First anchored forecast.", confidence=0.6)
+        ledger.register_prediction(statement="Second anchored forecast.", confidence=0.7)
+        directory = tmp_path / "anchor-order"
+        build_anchor(ledger, directory)
+        export_path = directory / "ledger.jsonl"
+
+        lines = export_path.read_text(encoding="utf-8").splitlines()
+        lines[0], lines[1] = lines[1], lines[0]
+        export_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        result = verify_anchor(directory / "anchor.json", export_path)
+        assert result["ok"] is False
+        assert any("genesis" in error for error in result["errors"])
+        assert any("out of sequence order" in error for error in result["errors"])
+    finally:
+        ledger.close()
+
+
+def test_anchor_detects_export_byte_tamper(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "anchor-bytes.db", clock=_fixed_clock)
+    try:
+        ledger.register_prediction(statement="Anchored forecast.", confidence=0.6)
+        directory = tmp_path / "anchor-bytes"
+        build_anchor(ledger, directory)
+        export_path = directory / "ledger.jsonl"
+
+        export_path.write_bytes(export_path.read_bytes() + b"\n")
+        result = verify_anchor(directory / "anchor.json", export_path)
+        assert result["ok"] is False
+        assert any("sha256" in error for error in result["errors"])
+    finally:
+        ledger.close()
+
+
+def test_anchor_missing_files_reports_errors(tmp_path: Path) -> None:
+    result = verify_anchor(
+        tmp_path / "missing-anchor.json", tmp_path / "missing-export.jsonl"
+    )
+    assert result["ok"] is False
+    assert any("anchor file not found" in error for error in result["errors"])
+    assert any("export file not found" in error for error in result["errors"])
+    assert result["head_hash"] is None
+    assert result["export_sha256"] is None
+    assert result["event_count"] == 0
+
+
+def test_anchor_empty_ledger_is_valid(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "anchor-empty.db")
+    try:
+        directory = tmp_path / "anchor-empty"
+        anchor = build_anchor(ledger, directory)
+        assert anchor["event_count"] == 0
+        assert anchor["prediction_count"] == 0
+        assert anchor["verification_count"] == 0
+        assert anchor["head_hash"] == GENESIS_HASH
+        assert anchor["export_bytes"] == 0
+        assert anchor["export_sha256"] == hashlib.sha256(b"").hexdigest()
+
+        result = verify_anchor(directory / "anchor.json", directory / "ledger.jsonl")
+        assert result["ok"] is True
+        assert result["errors"] == []
+        assert result["event_count"] == 0
+        assert result["head_hash"] == GENESIS_HASH
+    finally:
+        ledger.close()
+
+
+def test_anchor_json_is_deterministic_except_created_at(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "anchor-deterministic.db", clock=_fixed_clock)
+    try:
+        ledger.register_prediction(statement="Deterministic forecast.", confidence=0.6)
+        directory = tmp_path / "anchor-deterministic"
+        first = build_anchor(ledger, directory)
+        first_bytes = (directory / "ledger.jsonl").read_bytes()
+        first_document = json.loads(
+            (directory / "anchor.json").read_text(encoding="utf-8")
+        )
+
+        second = build_anchor(ledger, directory)
+        second_bytes = (directory / "ledger.jsonl").read_bytes()
+        second_document = json.loads(
+            (directory / "anchor.json").read_text(encoding="utf-8")
+        )
+
+        assert first_bytes == second_bytes
+        first_without_time = {
+            key: value for key, value in first.items() if key != "created_at"
+        }
+        second_without_time = {
+            key: value for key, value in second.items() if key != "created_at"
+        }
+        assert first_without_time == second_without_time
+        first_document.pop("created_at")
+        second_document.pop("created_at")
+        assert first_document == second_document
+        assert verify_anchor(directory / "anchor.json", directory / "ledger.jsonl")[
+            "ok"
+        ] is True
+    finally:
+        ledger.close()
+
+
+def test_build_anchor_requires_a_ledger(tmp_path: Path) -> None:
+    with pytest.raises(TypeError):
+        build_anchor(object(), tmp_path / "anchor-type")

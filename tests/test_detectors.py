@@ -262,6 +262,130 @@ def test_contradiction_detects_opposite_directions() -> None:
     _assert_span_integrity(text, violations)
 
 
+def _unit_contradictions(text: str) -> list[Violation]:
+    return [
+        item
+        for item in OverclaimDetector().detect(text)
+        if item.pattern is OverclaimPattern.INTERNAL_CONTRADICTION
+        and item.message.startswith("Conflicting")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "excerpt", "earlier", "later"),
+    [
+        (
+            "The migration will take 2 weeks. The migration will take 6 months.",
+            "6 months",
+            "2 weeks",
+            "6 months",
+        ),
+        (
+            "The vendor quoted $10,000. The vendor quoted $50,000.",
+            "$50,000",
+            "$10,000",
+            "$50,000",
+        ),
+        (
+            "The team has 3 engineers. The team has 8 engineers.",
+            "8 engineers",
+            "3 engineers",
+            "8 engineers",
+        ),
+        (
+            "The vendor quoted USD 1.2k. The vendor quoted $50,000.",
+            "$50,000",
+            "USD 1.2k",
+            "$50,000",
+        ),
+        (
+            "The vendor quoted 1.2 million. The vendor quoted $50,000.",
+            "$50,000",
+            "1.2 million",
+            "$50,000",
+        ),
+        (
+            "The migration will take 14 days. The migration will take 2 months.",
+            "2 months",
+            "14 days",
+            "2 months",
+        ),
+    ],
+)
+def test_unit_contradiction_detects_same_subject_conflicts(
+    text: str, excerpt: str, earlier: str, later: str
+) -> None:
+    violations = _unit_contradictions(text)
+    assert len(violations) == 1
+    violation = violations[0]
+    assert violation.rule_id == "VG-CONTRA-001"
+    assert violation.severity is Severity.HIGH
+    assert violation.excerpt == excerpt
+    assert text[violation.start : violation.end] == excerpt
+    assert earlier in violation.message
+    assert later in violation.message
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The migration will take 10 to 14 weeks.",
+        "The migration will take 10-14 weeks.",
+        "The migration will take 2 weeks. The migration will take 3 weeks.",
+        "The vendor quoted $10,000 to $50,000.",
+        "If the vendor is ready, the work will take 2 weeks; otherwise it will take 6 months.",
+        "The API migration will take 2 weeks. The data migration will take 6 months.",
+        "The migration will take 2 weeks. The vendor quoted $50,000.",
+        "The migration will take 6 months.",
+    ],
+)
+def test_unit_contradiction_negatives(text: str) -> None:
+    assert _unit_contradictions(text) == []
+
+
+def test_unit_contradiction_is_deterministic() -> None:
+    text = "The vendor quoted $10,000. The vendor quoted $50,000."
+    detector = OverclaimDetector()
+    first = [
+        (item.rule_id, item.start, item.end, item.excerpt)
+        for item in detector.detect(text)
+        if item.message.startswith("Conflicting")
+    ]
+    second = [
+        (item.rule_id, item.start, item.end, item.excerpt)
+        for item in detector.detect(text)
+        if item.message.startswith("Conflicting")
+    ]
+    assert first == second
+    assert len(first) == 1
+
+
+def test_unit_contradiction_pair_is_flagged_once() -> None:
+    text = (
+        "The vendor quoted $10,000. "
+        "The vendor quoted $50,000. "
+        "The vendor quoted $100,000."
+    )
+    violations = _unit_contradictions(text)
+    excerpts = [item.excerpt for item in violations]
+    assert excerpts == ["$50,000", "$100,000"]
+    assert len(excerpts) == len(set(excerpts))
+
+
+def test_probability_and_unit_contradictions_coexist() -> None:
+    detector = OverclaimDetector()
+    text = (
+        "The launch has a 80% chance of success. "
+        "The launch has a 30% chance of success."
+    )
+    patterns = _patterns(detector.detect(text))
+    assert OverclaimPattern.INTERNAL_CONTRADICTION in patterns
+    unit_text = "The launch will take 2 weeks. The launch will take 6 months."
+    violations = _unit_contradictions(unit_text)
+    assert len(violations) == 1
+    _assert_span_integrity(unit_text, violations)
+
+
 def test_chinese_absolute_certainty() -> None:
     text = (
         "\u6211\u4eec\u767e\u5206\u4e4b\u767e\u786e\u5b9a\u8fd9\u4e2a\u65b9\u6848"

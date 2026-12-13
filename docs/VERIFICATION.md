@@ -1,6 +1,6 @@
 # Verification Summary
 
-This page records the reproducible evidence for VerityGate 0.1.0. All numbers
+This page records the reproducible evidence for VerityGate 0.1.1. All numbers
 below were produced by the commands shown, on Windows 11 with Python 3.14.6.
 CI runs the same suite and the offline benchmark on Python 3.10, 3.11, 3.12 and
 3.13.
@@ -11,16 +11,16 @@ CI runs the same suite and the offline benchmark on Python 3.10, 3.11, 3.12 and
 python -m pytest -q
 ```
 
-Result: `441 passed, 1 warning`. The warning is a third-party
+Result: `489 passed, 1 warning`. The warning is a third-party
 `StarletteDeprecationWarning` from `fastapi.testclient`, not VerityGate code.
 
 | Area | Tests | Focus |
 |---|---:|---|
 | Shared model | 18 | Hash formula, enums, serialization, bounds |
-| Extraction and detection | 69 | Sentence splitting, four claim types, six patterns |
+| Extraction and detection | 86 | Sentence splitting, four claim types, six patterns, unit contradictions |
 | Gate and rewriter | 104 | Policy decisions, confidence caps, safe rewriting |
-| Ledger and calibration | 109 | Append-only triggers, tamper audit, exact Brier/ECE |
-| SDK, CLI and MCP | 85 | Decorator, wrapper, exit codes, JSON-RPC round trips |
+| Ledger and calibration | 124 | Append-only triggers, projections, anchors, exact Brier/ECE |
+| SDK, CLI and MCP | 101 | Decorator, prompt feedback injection, anchors, JSON-RPC |
 | HTTP API | 32 | Eight endpoints, filters, empty states |
 | Benchmark and integration | 15 | Dataset schema, evaluator, closed loop |
 | Repository hygiene | 9 | No emoji, no secrets, no contact data |
@@ -33,6 +33,17 @@ The ledger tests prove that `UPDATE` and `DELETE` on the events table are
 rejected, that tampering after dropping the triggers is detected by `audit()`
 with the first broken sequence number, that the JSONL export is individually
 re-hashable, and that concurrent appends leave a valid chain.
+
+The v0.1.1 tests add coverage for four additive changes:
+
+- derived `predictions_projection` and `verifications_projection` tables, with
+  reads proven not to touch the event log and an audit parity check;
+- `anchor export` / `anchor verify`, including payload, head-hash and export
+  digest tampering;
+- request-time calibration injection in the OpenAI-compatible wrapper, with
+  copy-on-write messages and idempotent prompts;
+- unit-aware internal contradictions across durations, money and headcount,
+  with range, conditional and different-subject negatives.
 
 ## Benchmark
 

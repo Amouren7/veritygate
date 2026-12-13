@@ -353,6 +353,270 @@ def test_wrap_openai_client_skips_empty_content() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Request-time calibration injection
+# ---------------------------------------------------------------------------
+
+
+def seed_resolved(
+    gate: VerityGate,
+    *,
+    agent_id: str,
+    count: int,
+    confidence: float = 0.95,
+    outcome: str = "failed",
+) -> None:
+    """Register and resolve ``count`` predictions for one agent."""
+    for index in range(count):
+        record = gate.predict(
+            "Injection forecast {0} for the launch.".format(index),
+            confidence=confidence,
+            agent_id=agent_id,
+        )
+        gate.verify(record["prediction_id"], outcome)
+
+
+def make_capturing_client(content: str = "The launch will definitely ship.") -> tuple[SimpleNamespace, list]:
+    """Build a fake client that records every ``create`` call."""
+    captured: list[dict[str, object]] = []
+
+    def create(**kwargs: object) -> SimpleNamespace:
+        captured.append(kwargs)
+        message = SimpleNamespace(content=content, role="assistant")
+        return SimpleNamespace(choices=[SimpleNamespace(message=message, index=0)])
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    return client, captured
+
+
+def test_prompt_feedback_requires_the_sample_threshold(tmp_path) -> None:
+    gate = VerityGate(str(tmp_path / "prompt.db"))
+    try:
+        assert gate.prompt_feedback("tester") is None
+
+        seed_resolved(gate, agent_id="tester", count=4)
+        assert gate.prompt_feedback("tester") is None
+
+        seed_resolved(gate, agent_id="tester", count=2)
+        section = gate.prompt_feedback("tester")
+
+        assert section is not None
+        assert section.startswith("## Calibration feedback")
+        assert "overconfidence gap" in section
+        assert "below the 5-sample threshold" not in section
+        assert "No resolved predictions" not in section
+
+        assert gate.prompt_feedback("another-agent") is None
+        with pytest.raises(ValidationError):
+            gate.prompt_feedback("tester", days=0)
+    finally:
+        gate.close()
+
+
+def test_wrap_openai_client_injects_feedback(tmp_path) -> None:
+    gate = VerityGate(str(tmp_path / "inject.db"))
+    try:
+        seed_resolved(gate, agent_id="feedback-agent", count=6)
+        client, captured = make_capturing_client()
+        wrapper = wrap_openai_client(
+            client,
+            gate=gate,
+            agent_id="feedback-agent",
+            inject_feedback=True,
+        )
+        original = [{"role": "user", "content": "Draft the release note."}]
+
+        response = wrapper.chat.completions.create(model="fake-model", messages=original)
+
+        messages = captured[0]["messages"]
+        assert messages is not original
+        assert len(messages) == 2
+        assert messages[0]["role"] == "system"
+        assert "## Calibration feedback" in messages[0]["content"]
+        assert "overconfidence gap" in messages[0]["content"]
+        assert messages[1] == {"role": "user", "content": "Draft the release note."}
+        assert messages[1] is not original[0]
+        assert original == [{"role": "user", "content": "Draft the release note."}]
+        assert wrapper.last_brief is not None
+        assert wrapper.last_brief in messages[0]["content"]
+        assert isinstance(response.choices[0].message.content, GuardedText)
+        wrapper.close()
+    finally:
+        gate.close()
+
+
+def test_wrap_openai_client_feedback_is_opt_in(tmp_path) -> None:
+    gate = VerityGate(str(tmp_path / "disabled.db"))
+    try:
+        seed_resolved(gate, agent_id="feedback-agent", count=6)
+        client, captured = make_capturing_client()
+        wrapper = wrap_openai_client(client, gate=gate, agent_id="feedback-agent")
+        original = [{"role": "user", "content": "Draft the release note."}]
+
+        wrapper.chat.completions.create(model="fake-model", messages=original)
+
+        assert captured[0]["messages"] is original
+        assert wrapper.last_brief is None
+        wrapper.close()
+    finally:
+        gate.close()
+
+
+def test_wrap_openai_client_feedback_needs_enough_history(tmp_path) -> None:
+    gate = VerityGate(str(tmp_path / "short.db"))
+    try:
+        seed_resolved(gate, agent_id="feedback-agent", count=2)
+        client, captured = make_capturing_client()
+        wrapper = wrap_openai_client(
+            client,
+            gate=gate,
+            agent_id="feedback-agent",
+            inject_feedback=True,
+        )
+        original = [{"role": "user", "content": "Draft the release note."}]
+
+        wrapper.chat.completions.create(model="fake-model", messages=original)
+
+        assert captured[0]["messages"] is original
+        assert wrapper.last_brief is None
+        wrapper.close()
+    finally:
+        gate.close()
+
+
+def test_wrap_openai_client_feedback_merges_a_system_message(tmp_path) -> None:
+    gate = VerityGate(str(tmp_path / "merge.db"))
+    try:
+        seed_resolved(gate, agent_id="feedback-agent", count=6)
+        client, captured = make_capturing_client()
+        wrapper = wrap_openai_client(
+            client,
+            gate=gate,
+            agent_id="feedback-agent",
+            inject_feedback=True,
+        )
+        original = [
+            {"role": "system", "content": "You write terse release notes."},
+            {"role": "user", "content": "Draft the release note."},
+        ]
+
+        wrapper.chat.completions.create(model="fake-model", messages=original)
+
+        messages = captured[0]["messages"]
+        assert len(messages) == 2
+        assert messages[0]["content"].startswith("You write terse release notes.\n\n## Calibration feedback")
+        assert original[0]["content"] == "You write terse release notes."
+        wrapper.close()
+    finally:
+        gate.close()
+
+
+def test_wrap_openai_client_feedback_is_idempotent(tmp_path) -> None:
+    gate = VerityGate(str(tmp_path / "idempotent.db"))
+    try:
+        seed_resolved(gate, agent_id="feedback-agent", count=6)
+        client, captured = make_capturing_client()
+        wrapper = wrap_openai_client(
+            client,
+            gate=gate,
+            agent_id="feedback-agent",
+            inject_feedback=True,
+        )
+        original = [{"role": "user", "content": "Draft the release note."}]
+
+        wrapper.chat.completions.create(model="fake-model", messages=original)
+        injected = captured[0]["messages"]
+        brief = wrapper.last_brief
+        wrapper.chat.completions.create(model="fake-model", messages=injected)
+
+        assert captured[1]["messages"] is injected
+        assert captured[1]["messages"][0]["content"].count("## Calibration feedback") == 1
+        assert wrapper.last_brief is None
+        assert brief is not None
+        wrapper.close()
+    finally:
+        gate.close()
+
+
+def test_wrap_openai_client_feedback_skips_unusable_messages(tmp_path) -> None:
+    gate = VerityGate(str(tmp_path / "unusable.db"))
+    try:
+        seed_resolved(gate, agent_id="feedback-agent", count=6)
+        client, captured = make_capturing_client()
+        wrapper = wrap_openai_client(
+            client,
+            gate=gate,
+            agent_id="feedback-agent",
+            inject_feedback=True,
+        )
+
+        for messages in ("not a list", [], [{"role": "user"}, object()], [{"role": "system", "content": None}]):
+            response = wrapper.chat.completions.create(model="fake-model", messages=messages)
+            assert captured[-1]["messages"] is messages
+            assert wrapper.last_brief is None
+            assert isinstance(response.choices[0].message.content, GuardedText)
+        wrapper.close()
+    finally:
+        gate.close()
+
+
+def test_wrap_openai_client_feedback_without_calibration_support() -> None:
+    gate = ScriptedGate(make_result("draft", rewritten="safe"))
+    client, captured = make_capturing_client()
+    wrapper = wrap_openai_client(
+        client,
+        gate=gate,
+        agent_id="feedback-agent",
+        inject_feedback=True,
+    )
+    original = [{"role": "user", "content": "Draft the release note."}]
+
+    wrapper.chat.completions.create(model="fake-model", messages=original)
+
+    assert captured[0]["messages"] is original
+    assert wrapper.last_brief is None
+
+
+def test_wrap_openai_client_feedback_applies_to_streaming(tmp_path) -> None:
+    gate = VerityGate(str(tmp_path / "stream.db"))
+    chunks = iter(["chunk-1", "chunk-2"])
+    captured: list[dict[str, object]] = []
+    try:
+        seed_resolved(gate, agent_id="feedback-agent", count=6)
+
+        def create(**kwargs: object) -> object:
+            captured.append(kwargs)
+            return chunks
+
+        client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+        )
+        wrapper = wrap_openai_client(
+            client,
+            gate=gate,
+            agent_id="feedback-agent",
+            inject_feedback=True,
+        )
+        original = [{"role": "user", "content": "Draft the release note."}]
+
+        response = wrapper.chat.completions.create(model="fake-model", messages=original, stream=True)
+
+        assert response is chunks
+        assert captured[0]["messages"][0]["role"] == "system"
+        assert "## Calibration feedback" in captured[0]["messages"][0]["content"]
+        assert wrapper.last_brief is not None
+        assert wrapper.last_result is None
+        wrapper.close()
+    finally:
+        gate.close()
+
+
+def test_wrap_openai_client_feedback_validates_the_window() -> None:
+    client, _ = make_capturing_client()
+    with pytest.raises(ValidationError):
+        wrap_openai_client(client, inject_feedback=True, feedback_days=0)
+
+
+# ---------------------------------------------------------------------------
 # VerityGate facade against the real engine, ledger and calibration layers
 # ---------------------------------------------------------------------------
 

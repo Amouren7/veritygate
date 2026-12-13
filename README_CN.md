@@ -5,7 +5,7 @@
 当下的 Guardrails 大多在检查 Agent 对"现在"说得对不对。VerityGate 检查的是：
 它对"未来"的自信，是否配得上它手里的证据。
 
-`v0.1.0` | Python 3.10+ | MIT | 本地优先，无遥测，无需 API Key
+`v0.1.1` | Python 3.10+ | MIT | 本地优先，无遥测，无需 API Key
 
 ---
 
@@ -44,12 +44,12 @@ flowchart LR
 | 层 | 提供什么 |
 |---|---|
 | 类型化断言 | 四类断言及精确字符区间：事实断言、因果归因、量化估算、可证伪预测 |
-| 六类过度自信检测 | 伪精确数字、无时间窗概率、绝对化措辞、第三方黑箱、内部矛盾、无证据因果跳跃 |
+| 六类过度自信检测 | 伪精确数字、无时间窗概率、绝对化措辞、第三方黑箱、概率与单位双重矛盾、无证据因果跳跃 |
 | 策略门控 | YAML/JSON 策略包决定拦截、改写或告警；每条命中带规则编号、严重度、原文区间与修改建议 |
 | 安全改写 | 保留立场，只收紧确定性并显式标注时间窗或证据缺口；不编造证据，不抬高置信度 |
-| 不可篡改台账 | SQLite WAL、禁止 UPDATE/DELETE 的触发器、全局 SHA-256 哈希链、JSONL 导出、audit 审计 |
+| 不可篡改台账 | SQLite WAL、禁止 UPDATE/DELETE 的触发器、全局 SHA-256 哈希链、JSONL 导出、audit 审计、读投影、外部锚定导出/校验 |
 | 校准引擎 | Brier Score、ECE、Log Loss、过度自信偏差、可靠性分桶、时间趋势 |
-| 反馈注入器 | 一段有数字依据的校准提示，可直接放进下一轮 System Prompt |
+| 反馈注入器 | 一段有数字依据的校准提示，可手动放进下一轮 System Prompt，也可由 OpenAI 兼容包装器在请求前自动注入 |
 | 接入层 | Python SDK、装饰器、OpenAI 兼容包装器、CLI、MCP Server、FastAPI 观测台 |
 
 ## 30 秒上手
@@ -107,6 +107,27 @@ print(gate.report(agent_id="planner").brier_score)
 print(gate.brief(agent_id="planner"))   # 可直接注入下一轮
 ```
 
+### 自动注入校准反馈
+
+OpenAI 兼容包装器可以在请求发出前，把同一段校准提示合并进 System Message，
+且不会修改调用方传入的消息列表：
+
+```python
+from veritygate.sdk import wrap_openai_client
+
+client = wrap_openai_client(
+    OpenAI(),
+    policy="software_estimation",
+    agent_id="planner",
+    inject_feedback=True,      # 显式开启，默认关闭
+    feedback_days=30,
+)
+response = client.chat.completions.create(model="...", messages=messages)
+```
+
+已核验预测少于 5 条时不注入；提示里已存在校准块时不会重复注入；
+流式请求同样会先注入，响应内容保持透传。
+
 ## MCP 接入
 
 MCP Server 走标准输入输出的换行分隔 JSON-RPC 2.0，暴露四个工具，
@@ -155,6 +176,8 @@ veritygate due
 veritygate report --agent-id analyst --days 30
 veritygate brief --agent-id analyst
 veritygate policies
+veritygate anchor export --db ./.veritygate/ledger.db --out ./anchor
+veritygate anchor verify --anchor ./anchor/anchor.json --export ./anchor/ledger.jsonl
 veritygate serve --host 127.0.0.1 --port 8765
 veritygate demo
 ```
@@ -294,6 +317,9 @@ python benchmarks/eval_runner.py --mode offline
   不是公网多租户服务。
 - 追加写与哈希链能发现损坏和手工改行。拥有完整写权限的攻击者仍可重写整条链；
   若需要对抗性防篡改，请定期把导出文件的头哈希发布到外部系统。
+- `veritygate anchor export` 会写出 JSONL 导出与包含头哈希、导出摘要的锚定文件；
+  `veritygate anchor verify` 可离线重算整条链，因此可把锚定文件发布到 Git release
+  或时间戳服务，之后在另一台机器上复核。
 - 可选的 LLM 判定器是唯一可能发起网络调用的组件，默认关闭，
   由使用者自行选择服务商。
 
@@ -304,7 +330,7 @@ veritygate/
   veritygate/
     extractor/        断言切分与六类过度自信检测
     gate/             策略加载、门控决定、置信度调整、安全改写
-    ledger/           追加写 SQLite 事件日志与哈希链
+    ledger/           追加写事件日志、哈希链、读投影与锚定
     calibration/      Brier、ECE、Log Loss、可靠性分桶、反馈提示
     policies/         三套内置 YAML 策略包
     sdk.py            门面、装饰器、OpenAI 兼容包装器

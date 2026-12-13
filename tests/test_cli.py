@@ -151,6 +151,31 @@ def seed_resolved_agent(capsys, db: str, *, agent_id: str, count: int = 6) -> No
         capsys.readouterr()
 
 
+def seed_anchor_ledger(capsys, db: str) -> list[str]:
+    """Create two predictions and one verification through the CLI."""
+    prediction_ids: list[str] = []
+    for index in range(2):
+        code = cli.main(
+            [
+                "predict",
+                "--db",
+                db,
+                "--statement",
+                "Anchor forecast {0} for the rollout.".format(index),
+                "--confidence",
+                "0.7",
+                "--json",
+            ]
+        )
+        record = read_json(capsys)
+        assert code == cli.EXIT_OK
+        prediction_ids.append(record["prediction_id"])
+    code = cli.main(["verify", "--db", db, prediction_ids[1], "--outcome", "confirmed", "--json"])
+    assert code == cli.EXIT_OK
+    capsys.readouterr()
+    return prediction_ids
+
+
 def test_check_injects_calibration_feedback_for_an_explicit_agent(capsys, tmp_path, sample_draft) -> None:
     db = str(tmp_path / "check-feedback.db")
     seed_resolved_agent(capsys, db, agent_id="cli-agent")
@@ -489,6 +514,169 @@ def test_policies_command(capsys, tmp_path) -> None:
     assert code == cli.EXIT_OK
     assert "Built-in policies (3)" in out
     assert "advisory_decision" in out
+
+
+def test_anchor_export_and_verify(capsys, tmp_path) -> None:
+    db = str(tmp_path / "anchor.db")
+    seed_anchor_ledger(capsys, db)
+    out_dir = tmp_path / "anchor-out"
+
+    code = cli.main(["anchor", "export", "--db", db, "--out", str(out_dir), "--json"])
+    exported = read_json(capsys)
+
+    assert code == cli.EXIT_OK
+    assert exported["event_count"] == 3
+    assert exported["prediction_count"] == 2
+    assert exported["verification_count"] == 1
+    assert exported["head_hash"]
+    assert (out_dir / "ledger.jsonl").is_file()
+    anchor_file = out_dir / "anchor.json"
+    assert anchor_file.is_file()
+
+    code = cli.main(
+        [
+            "anchor",
+            "verify",
+            "--anchor",
+            str(anchor_file),
+            "--export",
+            str(out_dir / "ledger.jsonl"),
+            "--json",
+        ]
+    )
+    verdict = read_json(capsys)
+
+    assert code == cli.EXIT_OK
+    assert verdict["ok"] is True
+    assert verdict["errors"] == []
+    assert verdict["event_count"] == 3
+    assert verdict["head_hash"] == exported["head_hash"]
+
+    code = cli.main(["anchor", "export", "--db", db, "--out", str(out_dir / "human")])
+    out = capsys.readouterr().out
+    assert code == cli.EXIT_OK
+    assert "Anchor exported" in out
+    assert "path" in out
+    assert "events" in out
+    assert "head hash" in out
+    assert "anchor.json" in out
+
+    code = cli.main(
+        [
+            "anchor",
+            "verify",
+            "--anchor",
+            str(anchor_file),
+            "--export",
+            str(out_dir / "ledger.jsonl"),
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == cli.EXIT_OK
+    assert "Anchor verify" in out
+    assert "yes" in out
+
+
+def test_anchor_verify_detects_tampering(capsys, tmp_path) -> None:
+    db = str(tmp_path / "tamper.db")
+    seed_anchor_ledger(capsys, db)
+    out_dir = tmp_path / "tamper-out"
+    assert cli.main(["anchor", "export", "--db", db, "--out", str(out_dir), "--json"]) == cli.EXIT_OK
+    capsys.readouterr()
+    export_file = out_dir / "ledger.jsonl"
+    original = export_file.read_text(encoding="utf-8")
+    tampered = original.replace("Anchor forecast 0", "Anchor forecast 9", 1)
+    assert tampered != original
+    export_file.write_text(tampered, encoding="utf-8", newline="\n")
+
+    code = cli.main(
+        [
+            "anchor",
+            "verify",
+            "--anchor",
+            str(out_dir / "anchor.json"),
+            "--export",
+            str(export_file),
+            "--json",
+        ]
+    )
+    captured = capsys.readouterr()
+    verdict = json.loads(captured.out)
+
+    assert code == cli.EXIT_BLOCKED
+    assert verdict["ok"] is False
+    assert verdict["errors"]
+    assert "anchor verification failed" in captured.err
+    assert any(message in captured.err for message in verdict["errors"])
+
+
+def test_anchor_export_of_an_empty_ledger(capsys, tmp_path) -> None:
+    db = tmp_path / "empty-anchor.db"
+    out_dir = tmp_path / "empty-anchor-out"
+
+    code = cli.main(["anchor", "export", "--db", str(db), "--out", str(out_dir), "--json"])
+    exported = read_json(capsys)
+
+    assert code == cli.EXIT_OK
+    assert exported["event_count"] == 0
+    assert exported["prediction_count"] == 0
+    assert exported["verification_count"] == 0
+    assert exported["head_hash"] == "0" * 64
+
+    code = cli.main(
+        [
+            "anchor",
+            "verify",
+            "--anchor",
+            str(out_dir / "anchor.json"),
+            "--export",
+            str(out_dir / "ledger.jsonl"),
+            "--json",
+        ]
+    )
+    verdict = read_json(capsys)
+
+    assert code == cli.EXIT_OK
+    assert verdict["ok"] is True
+    assert verdict["event_count"] == 0
+    assert verdict["head_hash"] == "0" * 64
+
+
+def test_anchor_requires_arguments(capsys, tmp_path) -> None:
+    assert cli.main(["anchor"]) == cli.EXIT_USAGE
+    assert "export or verify" in capsys.readouterr().err
+
+    assert cli.main(["anchor", "export"]) == cli.EXIT_USAGE
+    assert cli.main(["anchor", "verify"]) == cli.EXIT_USAGE
+
+
+def test_anchor_without_the_ledger_api(capsys, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(cli, "_anchor_api", lambda: (None, None))
+
+    assert cli.main(["anchor", "export", "--out", str(tmp_path)]) == cli.EXIT_USAGE
+    assert "anchor API is unavailable" in capsys.readouterr().err
+
+
+def test_anchor_verify_runtime_error(capsys, tmp_path, monkeypatch) -> None:
+    def boom(anchor_path, export_path):
+        raise RuntimeError("simulated anchor failure")
+
+    monkeypatch.setattr(cli, "_anchor_api", lambda: (lambda ledger, directory: {}, boom))
+
+    code = cli.main(
+        [
+            "anchor",
+            "verify",
+            "--anchor",
+            str(tmp_path / "a.json"),
+            "--export",
+            str(tmp_path / "b.jsonl"),
+        ]
+    )
+    captured = capsys.readouterr()
+
+    assert code == cli.EXIT_RUNTIME
+    assert "simulated anchor failure" in captured.err
 
 
 def test_demo_runs_offline(capsys) -> None:
