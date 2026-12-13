@@ -1,0 +1,114 @@
+{
+  "generated_at": "2026-12-13T11:19:11Z",
+  "base_url": "http://127.0.0.1:8765",
+  "console_errors": [],
+  "page_errors": [],
+  "failed_requests": [],
+  "views": [
+    {
+      "view": "playground",
+      "viewport": "desktop",
+      "claims": 4,
+      "violations": 7,
+      "screenshot": "docs/screenshots/playground-desktop.png"
+    },
+    {
+      "view": "calibration",
+      "viewport": "desktop",
+      "reliability_geometry": 18,
+      "trend_geometry": 22,
+      "layout": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "innerWidth": 1440,
+        "pageOverflow": false,
+        "elementFits": null
+      },
+      "screenshot": "docs/screenshots/calibration-desktop.png"
+    },
+    {
+      "view": "ledger",
+      "viewport": "desktop",
+      "rows": 122,
+      "layout": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "innerWidth": 1440,
+        "pageOverflow": false,
+        "elementFits": null
+      },
+      "settled": true,
+      "confirmed_rows": 34,
+      "screenshot": "docs/screenshots/ledger-desktop.png"
+    },
+    {
+      "view": "benchmark",
+      "viewport": "desktop",
+      "bars": 14,
+      "layout": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "innerWidth": 1440,
+        "pageOverflow": false,
+        "elementFits": true
+      },
+      "screenshot": "docs/screenshots/benchmark-desktop.png"
+    },
+    {
+      "view": "playground",
+      "viewport": "mobile",
+      "claims": 4,
+      "violations": 7,
+      "rewrite_present": true,
+      "layout": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "innerWidth": 390,
+        "pageOverflow": false,
+        "elementFits": null
+      },
+      "screenshot": "docs/screenshots/playground-mobile.png"
+    },
+    {
+      "view": "calibration",
+      "viewport": "mobile",
+      "reliability_geometry": 18,
+      "layout": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "innerWidth": 390,
+        "pageOverflow": false,
+        "elementFits": true
+      },
+      "screenshot": "docs/screenshots/calibration-mobile.png"
+    },
+    {
+      "view": "ledger",
+      "viewport": "mobile",
+      "rows": 122,
+      "layout": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "innerWidth": 390,
+        "pageOverflow": false,
+        "elementFits": null
+      },
+      "screenshot": "docs/screenshots/ledger-mobile.png"
+    },
+    {
+      "view": "benchmark",
+      "viewport": "mobile",
+      "bars": 14,
+      "layout": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "innerWidth": 390,
+        "pageOverflow": false,
+        "elementFits": true
+      },
+      "screenshot": "docs/screenshots/benchmark-mobile.png"
+    }
+  ],
+  "ok": true,
+  "browser_name": "msedge"
+}

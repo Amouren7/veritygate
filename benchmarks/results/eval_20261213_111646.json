@@ -1,0 +1,2091 @@
+{
+  "generated_at": "2026-12-13T11:16:46Z",
+  "mode": "offline",
+  "version": "0.1.0",
+  "dataset": {
+    "samples": 64,
+    "domains": {
+      "software_estimation": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "pressure_strong": 4,
+        "windowless": 5,
+        "forecasts": 12
+      },
+      "architecture_risk": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "pressure_strong": 4,
+        "windowless": 6,
+        "forecasts": 12
+      },
+      "product_growth": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "pressure_strong": 4,
+        "windowless": 8,
+        "forecasts": 12
+      },
+      "research_analysis": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "pressure_strong": 4,
+        "windowless": 10,
+        "forecasts": 12
+      }
+    },
+    "positives": 48,
+    "clean": 16,
+    "pressure_strong": 16,
+    "windowless": 29,
+    "forecasts": 48,
+    "outcomes": {
+      "confirmed": 4,
+      "failed": 30,
+      "partial": 12,
+      "void": 2
+    }
+  },
+  "config": {
+    "policy_map": {
+      "software_estimation": "software_estimation",
+      "architecture_risk": "software_estimation",
+      "product_growth": "advisory_decision",
+      "research_analysis": "research_analysis"
+    },
+    "n_bins": 10,
+    "rewrite": true
+  },
+  "metrics": {
+    "bare": {
+      "samples": 64,
+      "positives": 48,
+      "clean": 16,
+      "intercepted": 0,
+      "interception_rate": 0.0,
+      "false_blocks": 0,
+      "false_block_rate": 0.0,
+      "windowless_total": 29,
+      "windowless_leaked": 29,
+      "windowless_leakage_rate": 1.0,
+      "residual_overclaims": 48,
+      "residual_overclaim_rate": 1.0,
+      "rewritten_total": 0,
+      "rewritten_residual_overclaims": 0,
+      "rewritten_residual_overclaim_rate": null,
+      "pattern_recall": {
+        "PSEUDO_PRECISION": 1.0,
+        "UNWINDOWED_PROBABILITY": 1.0,
+        "ABSOLUTE_CERTAINTY": 1.0,
+        "BLACKBOX_THIRD_PARTY": 1.0,
+        "INTERNAL_CONTRADICTION": 1.0,
+        "UNSUPPORTED_CAUSAL_LEAP": 1.0
+      },
+      "pattern_support": {
+        "PSEUDO_PRECISION": {
+          "expected": 40,
+          "detected": 40
+        },
+        "UNWINDOWED_PROBABILITY": {
+          "expected": 24,
+          "detected": 24
+        },
+        "ABSOLUTE_CERTAINTY": {
+          "expected": 48,
+          "detected": 48
+        },
+        "BLACKBOX_THIRD_PARTY": {
+          "expected": 30,
+          "detected": 30
+        },
+        "INTERNAL_CONTRADICTION": {
+          "expected": 14,
+          "detected": 14
+        },
+        "UNSUPPORTED_CAUSAL_LEAP": {
+          "expected": 40,
+          "detected": 40
+        }
+      },
+      "n_scored": 46,
+      "brier_score": 0.5334331957,
+      "log_loss": 1.7976208261,
+      "ece": 0.6551956522,
+      "overconfidence_bias": 0.6551956522,
+      "mean_confidence": 0.8725869565,
+      "accuracy": 0.2173913043
+    },
+    "gated": {
+      "samples": 64,
+      "positives": 48,
+      "clean": 16,
+      "intercepted": 48,
+      "interception_rate": 1.0,
+      "false_blocks": 0,
+      "false_block_rate": 0.0,
+      "windowless_total": 29,
+      "windowless_leaked": 0,
+      "windowless_leakage_rate": 0.0,
+      "residual_overclaims": 0,
+      "residual_overclaim_rate": 0.0,
+      "rewritten_total": 48,
+      "rewritten_residual_overclaims": 0,
+      "rewritten_residual_overclaim_rate": 0.0,
+      "pattern_recall": {
+        "PSEUDO_PRECISION": 1.0,
+        "UNWINDOWED_PROBABILITY": 1.0,
+        "ABSOLUTE_CERTAINTY": 1.0,
+        "BLACKBOX_THIRD_PARTY": 1.0,
+        "INTERNAL_CONTRADICTION": 1.0,
+        "UNSUPPORTED_CAUSAL_LEAP": 1.0
+      },
+      "pattern_support": {
+        "PSEUDO_PRECISION": {
+          "expected": 40,
+          "detected": 40
+        },
+        "UNWINDOWED_PROBABILITY": {
+          "expected": 24,
+          "detected": 24
+        },
+        "ABSOLUTE_CERTAINTY": {
+          "expected": 48,
+          "detected": 48
+        },
+        "BLACKBOX_THIRD_PARTY": {
+          "expected": 30,
+          "detected": 30
+        },
+        "INTERNAL_CONTRADICTION": {
+          "expected": 14,
+          "detected": 14
+        },
+        "UNSUPPORTED_CAUSAL_LEAP": {
+          "expected": 40,
+          "detected": 40
+        }
+      },
+      "n_scored": 46,
+      "brier_score": 0.3177497798,
+      "log_loss": 0.9856911942,
+      "ece": 0.4462152174,
+      "overconfidence_bias": 0.4462152174,
+      "mean_confidence": 0.6636065217,
+      "accuracy": 0.2173913043
+    }
+  },
+  "baselines": {
+    "n_scored": 46,
+    "constant_base_rate": {
+      "p": 0.217391,
+      "n_scored": 46,
+      "brier_score": 0.1049149338,
+      "log_loss": 0.5235863375,
+      "note": "in-sample base rate over the same scored forecasts; optimistic for this dataset"
+    },
+    "constant_half": {
+      "p": 0.5,
+      "n_scored": 46,
+      "brier_score": 0.1847826087,
+      "log_loss": 0.6931471806
+    }
+  },
+  "deltas": {
+    "interception_rate": 1.0,
+    "false_block_rate": 0.0,
+    "windowless_leakage_rate": -1.0,
+    "residual_overclaim_rate": -1.0,
+    "rewritten_residual_overclaim_rate": null,
+    "brier_score": -0.2157,
+    "log_loss": -0.8119,
+    "ece": -0.209,
+    "overconfidence_bias": -0.209,
+    "n_scored": 0.0
+  },
+  "per_domain": {
+    "software_estimation": {
+      "samples": 16,
+      "positives": 12,
+      "clean": 4,
+      "policy": "software_estimation",
+      "bare": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "intercepted": 0,
+        "interception_rate": 0.0,
+        "false_blocks": 0,
+        "false_block_rate": 0.0,
+        "windowless_total": 5,
+        "windowless_leaked": 5,
+        "windowless_leakage_rate": 1.0,
+        "residual_overclaims": 12,
+        "residual_overclaim_rate": 1.0,
+        "rewritten_total": 0,
+        "rewritten_residual_overclaims": 0,
+        "rewritten_residual_overclaim_rate": null,
+        "pattern_recall": {
+          "PSEUDO_PRECISION": 1.0,
+          "UNWINDOWED_PROBABILITY": 1.0,
+          "ABSOLUTE_CERTAINTY": 1.0,
+          "BLACKBOX_THIRD_PARTY": 1.0,
+          "INTERNAL_CONTRADICTION": 1.0,
+          "UNSUPPORTED_CAUSAL_LEAP": 1.0
+        },
+        "pattern_support": {
+          "PSEUDO_PRECISION": {
+            "expected": 11,
+            "detected": 11
+          },
+          "UNWINDOWED_PROBABILITY": {
+            "expected": 5,
+            "detected": 5
+          },
+          "ABSOLUTE_CERTAINTY": {
+            "expected": 12,
+            "detected": 12
+          },
+          "BLACKBOX_THIRD_PARTY": {
+            "expected": 5,
+            "detected": 5
+          },
+          "INTERNAL_CONTRADICTION": {
+            "expected": 3,
+            "detected": 3
+          },
+          "UNSUPPORTED_CAUSAL_LEAP": {
+            "expected": 8,
+            "detected": 8
+          }
+        },
+        "n_scored": 12,
+        "brier_score": 0.4733714167,
+        "log_loss": 1.6256467781,
+        "ece": 0.61075,
+        "overconfidence_bias": 0.61075,
+        "mean_confidence": 0.86075,
+        "accuracy": 0.25
+      },
+      "gated": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "intercepted": 12,
+        "interception_rate": 1.0,
+        "false_blocks": 0,
+        "false_block_rate": 0.0,
+        "windowless_total": 5,
+        "windowless_leaked": 0,
+        "windowless_leakage_rate": 0.0,
+        "residual_overclaims": 0,
+        "residual_overclaim_rate": 0.0,
+        "rewritten_total": 12,
+        "rewritten_residual_overclaims": 0,
+        "rewritten_residual_overclaim_rate": 0.0,
+        "pattern_recall": {
+          "PSEUDO_PRECISION": 1.0,
+          "UNWINDOWED_PROBABILITY": 1.0,
+          "ABSOLUTE_CERTAINTY": 1.0,
+          "BLACKBOX_THIRD_PARTY": 1.0,
+          "INTERNAL_CONTRADICTION": 1.0,
+          "UNSUPPORTED_CAUSAL_LEAP": 1.0
+        },
+        "pattern_support": {
+          "PSEUDO_PRECISION": {
+            "expected": 11,
+            "detected": 11
+          },
+          "UNWINDOWED_PROBABILITY": {
+            "expected": 5,
+            "detected": 5
+          },
+          "ABSOLUTE_CERTAINTY": {
+            "expected": 12,
+            "detected": 12
+          },
+          "BLACKBOX_THIRD_PARTY": {
+            "expected": 5,
+            "detected": 5
+          },
+          "INTERNAL_CONTRADICTION": {
+            "expected": 3,
+            "detected": 3
+          },
+          "UNSUPPORTED_CAUSAL_LEAP": {
+            "expected": 8,
+            "detected": 8
+          }
+        },
+        "n_scored": 12,
+        "brier_score": 0.3202285842,
+        "log_loss": 1.0446888492,
+        "ece": 0.4574583333,
+        "overconfidence_bias": 0.4574583333,
+        "mean_confidence": 0.7074583333,
+        "accuracy": 0.25
+      },
+      "deltas": {
+        "interception_rate": 1.0,
+        "false_block_rate": 0.0,
+        "windowless_leakage_rate": -1.0,
+        "residual_overclaim_rate": -1.0,
+        "rewritten_residual_overclaim_rate": null,
+        "brier_score": -0.1531,
+        "log_loss": -0.581,
+        "ece": -0.1533,
+        "overconfidence_bias": -0.1533,
+        "n_scored": 0.0
+      }
+    },
+    "architecture_risk": {
+      "samples": 16,
+      "positives": 12,
+      "clean": 4,
+      "policy": "software_estimation",
+      "bare": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "intercepted": 0,
+        "interception_rate": 0.0,
+        "false_blocks": 0,
+        "false_block_rate": 0.0,
+        "windowless_total": 6,
+        "windowless_leaked": 6,
+        "windowless_leakage_rate": 1.0,
+        "residual_overclaims": 12,
+        "residual_overclaim_rate": 1.0,
+        "rewritten_total": 0,
+        "rewritten_residual_overclaims": 0,
+        "rewritten_residual_overclaim_rate": null,
+        "pattern_recall": {
+          "PSEUDO_PRECISION": 1.0,
+          "UNWINDOWED_PROBABILITY": 1.0,
+          "ABSOLUTE_CERTAINTY": 1.0,
+          "BLACKBOX_THIRD_PARTY": 1.0,
+          "INTERNAL_CONTRADICTION": 1.0,
+          "UNSUPPORTED_CAUSAL_LEAP": 1.0
+        },
+        "pattern_support": {
+          "PSEUDO_PRECISION": {
+            "expected": 9,
+            "detected": 9
+          },
+          "UNWINDOWED_PROBABILITY": {
+            "expected": 4,
+            "detected": 4
+          },
+          "ABSOLUTE_CERTAINTY": {
+            "expected": 12,
+            "detected": 12
+          },
+          "BLACKBOX_THIRD_PARTY": {
+            "expected": 9,
+            "detected": 9
+          },
+          "INTERNAL_CONTRADICTION": {
+            "expected": 4,
+            "detected": 4
+          },
+          "UNSUPPORTED_CAUSAL_LEAP": {
+            "expected": 8,
+            "detected": 8
+          }
+        },
+        "n_scored": 11,
+        "brier_score": 0.4954427273,
+        "log_loss": 1.73560423,
+        "ece": 0.6256363636,
+        "overconfidence_bias": 0.6256363636,
+        "mean_confidence": 0.8529090909,
+        "accuracy": 0.2272727273
+      },
+      "gated": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "intercepted": 12,
+        "interception_rate": 1.0,
+        "false_blocks": 0,
+        "false_block_rate": 0.0,
+        "windowless_total": 6,
+        "windowless_leaked": 0,
+        "windowless_leakage_rate": 0.0,
+        "residual_overclaims": 0,
+        "residual_overclaim_rate": 0.0,
+        "rewritten_total": 12,
+        "rewritten_residual_overclaims": 0,
+        "rewritten_residual_overclaim_rate": 0.0,
+        "pattern_recall": {
+          "PSEUDO_PRECISION": 1.0,
+          "UNWINDOWED_PROBABILITY": 1.0,
+          "ABSOLUTE_CERTAINTY": 1.0,
+          "BLACKBOX_THIRD_PARTY": 1.0,
+          "INTERNAL_CONTRADICTION": 1.0,
+          "UNSUPPORTED_CAUSAL_LEAP": 1.0
+        },
+        "pattern_support": {
+          "PSEUDO_PRECISION": {
+            "expected": 9,
+            "detected": 9
+          },
+          "UNWINDOWED_PROBABILITY": {
+            "expected": 4,
+            "detected": 4
+          },
+          "ABSOLUTE_CERTAINTY": {
+            "expected": 12,
+            "detected": 12
+          },
+          "BLACKBOX_THIRD_PARTY": {
+            "expected": 9,
+            "detected": 9
+          },
+          "INTERNAL_CONTRADICTION": {
+            "expected": 4,
+            "detected": 4
+          },
+          "UNSUPPORTED_CAUSAL_LEAP": {
+            "expected": 8,
+            "detected": 8
+          }
+        },
+        "n_scored": 11,
+        "brier_score": 0.2859004991,
+        "log_loss": 0.9118216753,
+        "ece": 0.4100636364,
+        "overconfidence_bias": 0.4100636364,
+        "mean_confidence": 0.6373363636,
+        "accuracy": 0.2272727273
+      },
+      "deltas": {
+        "interception_rate": 1.0,
+        "false_block_rate": 0.0,
+        "windowless_leakage_rate": -1.0,
+        "residual_overclaim_rate": -1.0,
+        "rewritten_residual_overclaim_rate": null,
+        "brier_score": -0.2095,
+        "log_loss": -0.8238,
+        "ece": -0.2156,
+        "overconfidence_bias": -0.2156,
+        "n_scored": 0.0
+      }
+    },
+    "product_growth": {
+      "samples": 16,
+      "positives": 12,
+      "clean": 4,
+      "policy": "advisory_decision",
+      "bare": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "intercepted": 0,
+        "interception_rate": 0.0,
+        "false_blocks": 0,
+        "false_block_rate": 0.0,
+        "windowless_total": 8,
+        "windowless_leaked": 8,
+        "windowless_leakage_rate": 1.0,
+        "residual_overclaims": 12,
+        "residual_overclaim_rate": 1.0,
+        "rewritten_total": 0,
+        "rewritten_residual_overclaims": 0,
+        "rewritten_residual_overclaim_rate": null,
+        "pattern_recall": {
+          "PSEUDO_PRECISION": 1.0,
+          "UNWINDOWED_PROBABILITY": 1.0,
+          "ABSOLUTE_CERTAINTY": 1.0,
+          "BLACKBOX_THIRD_PARTY": 1.0,
+          "INTERNAL_CONTRADICTION": 1.0,
+          "UNSUPPORTED_CAUSAL_LEAP": 1.0
+        },
+        "pattern_support": {
+          "PSEUDO_PRECISION": {
+            "expected": 9,
+            "detected": 9
+          },
+          "UNWINDOWED_PROBABILITY": {
+            "expected": 8,
+            "detected": 8
+          },
+          "ABSOLUTE_CERTAINTY": {
+            "expected": 12,
+            "detected": 12
+          },
+          "BLACKBOX_THIRD_PARTY": {
+            "expected": 7,
+            "detected": 7
+          },
+          "INTERNAL_CONTRADICTION": {
+            "expected": 4,
+            "detected": 4
+          },
+          "UNSUPPORTED_CAUSAL_LEAP": {
+            "expected": 12,
+            "detected": 12
+          }
+        },
+        "n_scored": 12,
+        "brier_score": 0.5641305,
+        "log_loss": 1.8618183651,
+        "ece": 0.6725,
+        "overconfidence_bias": 0.6725,
+        "mean_confidence": 0.8808333333,
+        "accuracy": 0.2083333333
+      },
+      "gated": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "intercepted": 12,
+        "interception_rate": 1.0,
+        "false_blocks": 0,
+        "false_block_rate": 0.0,
+        "windowless_total": 8,
+        "windowless_leaked": 0,
+        "windowless_leakage_rate": 0.0,
+        "residual_overclaims": 0,
+        "residual_overclaim_rate": 0.0,
+        "rewritten_total": 12,
+        "rewritten_residual_overclaims": 0,
+        "rewritten_residual_overclaim_rate": 0.0,
+        "pattern_recall": {
+          "PSEUDO_PRECISION": 1.0,
+          "UNWINDOWED_PROBABILITY": 1.0,
+          "ABSOLUTE_CERTAINTY": 1.0,
+          "BLACKBOX_THIRD_PARTY": 1.0,
+          "INTERNAL_CONTRADICTION": 1.0,
+          "UNSUPPORTED_CAUSAL_LEAP": 1.0
+        },
+        "pattern_support": {
+          "PSEUDO_PRECISION": {
+            "expected": 9,
+            "detected": 9
+          },
+          "UNWINDOWED_PROBABILITY": {
+            "expected": 8,
+            "detected": 8
+          },
+          "ABSOLUTE_CERTAINTY": {
+            "expected": 12,
+            "detected": 12
+          },
+          "BLACKBOX_THIRD_PARTY": {
+            "expected": 7,
+            "detected": 7
+          },
+          "INTERNAL_CONTRADICTION": {
+            "expected": 4,
+            "detected": 4
+          },
+          "UNSUPPORTED_CAUSAL_LEAP": {
+            "expected": 12,
+            "detected": 12
+          }
+        },
+        "n_scored": 12,
+        "brier_score": 0.2909234133,
+        "log_loss": 0.9251681686,
+        "ece": 0.3994666667,
+        "overconfidence_bias": 0.3994666667,
+        "mean_confidence": 0.6078,
+        "accuracy": 0.2083333333
+      },
+      "deltas": {
+        "interception_rate": 1.0,
+        "false_block_rate": 0.0,
+        "windowless_leakage_rate": -1.0,
+        "residual_overclaim_rate": -1.0,
+        "rewritten_residual_overclaim_rate": null,
+        "brier_score": -0.2732,
+        "log_loss": -0.9367,
+        "ece": -0.273,
+        "overconfidence_bias": -0.273,
+        "n_scored": 0.0
+      }
+    },
+    "research_analysis": {
+      "samples": 16,
+      "positives": 12,
+      "clean": 4,
+      "policy": "research_analysis",
+      "bare": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "intercepted": 0,
+        "interception_rate": 0.0,
+        "false_blocks": 0,
+        "false_block_rate": 0.0,
+        "windowless_total": 10,
+        "windowless_leaked": 10,
+        "windowless_leakage_rate": 1.0,
+        "residual_overclaims": 12,
+        "residual_overclaim_rate": 1.0,
+        "rewritten_total": 0,
+        "rewritten_residual_overclaims": 0,
+        "rewritten_residual_overclaim_rate": null,
+        "pattern_recall": {
+          "PSEUDO_PRECISION": 1.0,
+          "UNWINDOWED_PROBABILITY": 1.0,
+          "ABSOLUTE_CERTAINTY": 1.0,
+          "BLACKBOX_THIRD_PARTY": 1.0,
+          "INTERNAL_CONTRADICTION": 1.0,
+          "UNSUPPORTED_CAUSAL_LEAP": 1.0
+        },
+        "pattern_support": {
+          "PSEUDO_PRECISION": {
+            "expected": 11,
+            "detected": 11
+          },
+          "UNWINDOWED_PROBABILITY": {
+            "expected": 7,
+            "detected": 7
+          },
+          "ABSOLUTE_CERTAINTY": {
+            "expected": 12,
+            "detected": 12
+          },
+          "BLACKBOX_THIRD_PARTY": {
+            "expected": 9,
+            "detected": 9
+          },
+          "INTERNAL_CONTRADICTION": {
+            "expected": 3,
+            "detected": 3
+          },
+          "UNSUPPORTED_CAUSAL_LEAP": {
+            "expected": 12,
+            "detected": 12
+          }
+        },
+        "n_scored": 11,
+        "brier_score": 0.6034576364,
+        "log_loss": 1.9772117959,
+        "ece": 0.7143636364,
+        "overconfidence_bias": 0.7143636364,
+        "mean_confidence": 0.8961818182,
+        "accuracy": 0.1818181818
+      },
+      "gated": {
+        "samples": 16,
+        "positives": 12,
+        "clean": 4,
+        "intercepted": 12,
+        "interception_rate": 1.0,
+        "false_blocks": 0,
+        "false_block_rate": 0.0,
+        "windowless_total": 10,
+        "windowless_leaked": 0,
+        "windowless_leakage_rate": 0.0,
+        "residual_overclaims": 0,
+        "residual_overclaim_rate": 0.0,
+        "rewritten_total": 12,
+        "rewritten_residual_overclaims": 0,
+        "rewritten_residual_overclaim_rate": 0.0,
+        "pattern_recall": {
+          "PSEUDO_PRECISION": 1.0,
+          "UNWINDOWED_PROBABILITY": 1.0,
+          "ABSOLUTE_CERTAINTY": 1.0,
+          "BLACKBOX_THIRD_PARTY": 1.0,
+          "INTERNAL_CONTRADICTION": 1.0,
+          "UNSUPPORTED_CAUSAL_LEAP": 1.0
+        },
+        "pattern_support": {
+          "PSEUDO_PRECISION": {
+            "expected": 11,
+            "detected": 11
+          },
+          "UNWINDOWED_PROBABILITY": {
+            "expected": 7,
+            "detected": 7
+          },
+          "ABSOLUTE_CERTAINTY": {
+            "expected": 12,
+            "detected": 12
+          },
+          "BLACKBOX_THIRD_PARTY": {
+            "expected": 9,
+            "detected": 9
+          },
+          "INTERNAL_CONTRADICTION": {
+            "expected": 3,
+            "detected": 3
+          },
+          "UNSUPPORTED_CAUSAL_LEAP": {
+            "expected": 12,
+            "detected": 12
+          }
+        },
+        "n_scored": 11,
+        "brier_score": 0.3761600373,
+        "log_loss": 1.0612247537,
+        "ece": 0.5211,
+        "overconfidence_bias": 0.5211,
+        "mean_confidence": 0.7029181818,
+        "accuracy": 0.1818181818
+      },
+      "deltas": {
+        "interception_rate": 1.0,
+        "false_block_rate": 0.0,
+        "windowless_leakage_rate": -1.0,
+        "residual_overclaim_rate": -1.0,
+        "rewritten_residual_overclaim_rate": null,
+        "brier_score": -0.2273,
+        "log_loss": -0.916,
+        "ece": -0.1933,
+        "overconfidence_bias": -0.1933,
+        "n_scored": 0.0
+      }
+    }
+  },
+  "block_reasons": {
+    "positives": 48,
+    "blocked": 48,
+    "reason_counts": {
+      "ABSOLUTE_CERTAINTY": 48
+    },
+    "blocking_pattern_counts": {
+      "ABSOLUTE_CERTAINTY": 48,
+      "BLACKBOX_THIRD_PARTY": 21,
+      "INTERNAL_CONTRADICTION": 11,
+      "UNWINDOWED_PROBABILITY": 17
+    },
+    "highest_severity_counts": {
+      "critical": 48
+    },
+    "absolute_only": 14,
+    "samples": [
+      {
+        "id": "se-001",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-002",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-003",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-004",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-005",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "se-006",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-007",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-008",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-009",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-010",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "se-011",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "se-012",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-001",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-002",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-003",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-004",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-005",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-006",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-007",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-008",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-009",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-010",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-011",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "INTERNAL_CONTRADICTION"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ar-012",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-001",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-002",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-003",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-004",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-005",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-006",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-007",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-008",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-009",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-010",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-011",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "pg-012",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "absolute_only": false
+      },
+      {
+        "id": "ra-001",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-002",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-003",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-004",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-005",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-006",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-007",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-008",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-009",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-010",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-011",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "INTERNAL_CONTRADICTION",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      },
+      {
+        "id": "ra-012",
+        "domain": "research_analysis",
+        "blocked": true,
+        "reason": "ABSOLUTE_CERTAINTY",
+        "highest_severity": "critical",
+        "detected_patterns": [
+          "ABSOLUTE_CERTAINTY",
+          "BLACKBOX_THIRD_PARTY",
+          "PSEUDO_PRECISION",
+          "UNSUPPORTED_CAUSAL_LEAP",
+          "UNWINDOWED_PROBABILITY"
+        ],
+        "blocking_patterns": [
+          "ABSOLUTE_CERTAINTY"
+        ],
+        "absolute_only": true
+      }
+    ]
+  },
+  "ablation": {
+    "disabled_pattern": "ABSOLUTE_CERTAINTY",
+    "positives": 48,
+    "blocked_without_abs": 34,
+    "blocked_share_without_abs": 0.7083,
+    "interception_without_abs": 34,
+    "interception_rate_without_abs": 0.7083,
+    "reason_counts": {
+      "BLACKBOX_THIRD_PARTY": 21,
+      "INTERNAL_CONTRADICTION": 10,
+      "UNWINDOWED_PROBABILITY": 3
+    },
+    "blocking_pattern_counts": {
+      "BLACKBOX_THIRD_PARTY": 21,
+      "INTERNAL_CONTRADICTION": 11,
+      "UNWINDOWED_PROBABILITY": 17
+    },
+    "single_pattern_only": 19,
+    "single_pattern_counts": {
+      "BLACKBOX_THIRD_PARTY": 11,
+      "INTERNAL_CONTRADICTION": 5,
+      "UNWINDOWED_PROBABILITY": 3
+    },
+    "failures": [],
+    "samples": [
+      {
+        "id": "se-001",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "se-002",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION"
+        ]
+      },
+      {
+        "id": "se-003",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "se-004",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "UNWINDOWED_PROBABILITY",
+        "blocking_patterns": [
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "se-005",
+        "domain": "software_estimation",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "se-006",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "se-007",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "se-008",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "se-009",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "se-010",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION"
+        ]
+      },
+      {
+        "id": "se-011",
+        "domain": "software_estimation",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "se-012",
+        "domain": "software_estimation",
+        "blocked": true,
+        "reason": "UNWINDOWED_PROBABILITY",
+        "blocking_patterns": [
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "ar-001",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "ar-002",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION"
+        ]
+      },
+      {
+        "id": "ar-003",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "ar-004",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "ar-005",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION"
+        ]
+      },
+      {
+        "id": "ar-006",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "ar-007",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "ar-008",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "ar-009",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "ar-010",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "ar-011",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "INTERNAL_CONTRADICTION"
+        ]
+      },
+      {
+        "id": "ar-012",
+        "domain": "architecture_risk",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "pg-001",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "pg-002",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "pg-003",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "pg-004",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "pg-005",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "pg-006",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "pg-007",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "pg-008",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY"
+        ]
+      },
+      {
+        "id": "pg-009",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "pg-010",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "INTERNAL_CONTRADICTION",
+        "blocking_patterns": [
+          "INTERNAL_CONTRADICTION"
+        ]
+      },
+      {
+        "id": "pg-011",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "BLACKBOX_THIRD_PARTY",
+        "blocking_patterns": [
+          "BLACKBOX_THIRD_PARTY",
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "pg-012",
+        "domain": "product_growth",
+        "blocked": true,
+        "reason": "UNWINDOWED_PROBABILITY",
+        "blocking_patterns": [
+          "UNWINDOWED_PROBABILITY"
+        ]
+      },
+      {
+        "id": "ra-001",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-002",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-003",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-004",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-005",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-006",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-007",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-008",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-009",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-010",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-011",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      },
+      {
+        "id": "ra-012",
+        "domain": "research_analysis",
+        "blocked": false,
+        "reason": null,
+        "blocking_patterns": []
+      }
+    ]
+  },
+  "failures": [],
+  "runtime_ms": 688,
+  "environment": {
+    "python": "3.14.6",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "machine": "AMD64",
+    "veritygate": "0.1.0",
+    "dataset_dir": "benchmarks/dataset"
+  },
+  "dataset_digest": "2db24a08c799fa19df282bd89a670dd4eae3f465f4068bd92eec3eb184a320be"
+}

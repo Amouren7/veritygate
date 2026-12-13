@@ -1,0 +1,28 @@
+schema_version: 1
+policy_id: software_estimation
+name: Software Estimation
+description: Posture for delivery estimates, sprint commitments and schedule forecasts.
+domain: software_estimation
+mode: enforce
+block_at: high
+confidence_cap: 0.85
+max_rewrite_iterations: 2
+patterns:
+  ABSOLUTE_CERTAINTY: { enabled: true, severity: critical, action: block }
+  UNWINDOWED_PROBABILITY: { enabled: true, severity: high, action: block }
+  PSEUDO_PRECISION: { enabled: true, severity: medium, action: rewrite }
+  BLACKBOX_THIRD_PARTY: { enabled: true, severity: high, action: rewrite }
+  INTERNAL_CONTRADICTION: { enabled: true, severity: high, action: rewrite }
+  UNSUPPORTED_CAUSAL_LEAP: { enabled: true, severity: medium, action: warn }
+confidence_adjustments:
+  ABSOLUTE_CERTAINTY: { cap: 0.6 }
+  UNWINDOWED_PROBABILITY: { multiplier: 0.9, cap: 0.7 }
+  PSEUDO_PRECISION: { multiplier: 0.9 }
+  BLACKBOX_THIRD_PARTY: { cap: 0.75 }
+  INTERNAL_CONTRADICTION: { cap: 0.55 }
+  UNSUPPORTED_CAUSAL_LEAP: { multiplier: 0.95 }
+rewrite:
+  round_false_precision: true
+  add_timeframe_note: true
+  add_evidence_note: true
+  max_note_length: 220

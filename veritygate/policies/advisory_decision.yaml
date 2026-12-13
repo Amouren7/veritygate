@@ -1,0 +1,28 @@
+schema_version: 1
+policy_id: advisory_decision
+name: Advisory and Decision Analysis
+description: Strict posture for business and product judgements.
+domain: advisory_decision
+mode: enforce
+block_at: high
+confidence_cap: 0.8
+max_rewrite_iterations: 2
+patterns:
+  ABSOLUTE_CERTAINTY: { enabled: true, severity: critical, action: block }
+  UNWINDOWED_PROBABILITY: { enabled: true, severity: high, action: block }
+  PSEUDO_PRECISION: { enabled: true, severity: medium, action: rewrite }
+  BLACKBOX_THIRD_PARTY: { enabled: true, severity: high, action: block }
+  INTERNAL_CONTRADICTION: { enabled: true, severity: high, action: rewrite }
+  UNSUPPORTED_CAUSAL_LEAP: { enabled: true, severity: medium, action: rewrite }
+confidence_adjustments:
+  ABSOLUTE_CERTAINTY: { cap: 0.6 }
+  UNWINDOWED_PROBABILITY: { cap: 0.55 }
+  PSEUDO_PRECISION: { multiplier: 0.85 }
+  BLACKBOX_THIRD_PARTY: { cap: 0.7 }
+  INTERNAL_CONTRADICTION: { cap: 0.5 }
+  UNSUPPORTED_CAUSAL_LEAP: { cap: 0.65 }
+rewrite:
+  round_false_precision: true
+  add_timeframe_note: true
+  add_evidence_note: true
+  max_note_length: 220

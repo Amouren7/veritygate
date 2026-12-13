@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veritygate"
+version = "0.1.0"
+description = "Falsifiable prediction ledger and overclaim calibration gate for AI agents"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "VerityGate Contributors" }]
+keywords = [
+    "ai-agents",
+    "calibration",
+    "guardrails",
+    "hallucination",
+    "forecasting",
+    "evaluation",
+    "mcp",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "PyYAML>=6.0",
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+    "playwright>=1.40",
+]
+
+[project.scripts]
+veritygate = "veritygate.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Amouren7/veritygate"
+Issues = "https://github.com/Amouren7/veritygate/issues"
+
+[tool.setuptools.packages.find]
+include = ["veritygate*"]
+
+[tool.setuptools.package-data]
+veritygate = ["policies/*.yaml", "web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error::DeprecationWarning:veritygate.*"]
