@@ -5,7 +5,7 @@
 Guardrails today check whether an agent is right about the present. VerityGate
 checks whether it has earned the right to be confident about the future.
 
-`v0.1.0` | Python 3.10+ | MIT | Local-first, no telemetry, no API key required
+`v0.1.1` | Python 3.10+ | MIT | Local-first, no telemetry, no API key required
 
 ---
 
@@ -51,12 +51,12 @@ flowchart LR
 | Layer | What it gives you |
 |---|---|
 | Typed claims | Four claim families with exact character spans: factual assertion, causal claim, quantitative estimate, falsifiable forecast |
-| Six overclaim detectors | Pseudo-precision, unwindowed probability, absolute certainty, third-party black box, internal contradiction, unsupported causal leap |
+| Six overclaim detectors | Pseudo-precision, unwindowed probability, absolute certainty, third-party black box, probability and unit-aware internal contradiction, unsupported causal leap |
 | Policy gate | YAML/JSON policy packs decide block, rewrite or warn; every finding carries a rule id, severity, span and suggestion |
 | Safe rewriter | Produces a stance-preserving rewrite with tightened certainty and explicit timeframe or evidence gaps; never invents evidence and never raises confidence |
-| Immutable ledger | SQLite WAL, append-only SQL triggers, global SHA-256 hash chain, JSONL export, audit command |
+| Immutable ledger | SQLite WAL, append-only SQL triggers, global SHA-256 hash chain, JSONL export, audit command, derived read projections, external anchor export/verify |
 | Calibration engine | Brier score, expected calibration error, log loss, overconfidence bias, reliability bins and time trends |
-| Feedback injector | A short, evidence-backed calibration brief that can be dropped into the next system prompt |
+| Feedback injector | A short, evidence-backed calibration brief, injectable into the next system prompt manually or by the OpenAI-compatible wrapper before the request is sent |
 | Integrations | Python SDK, decorator, OpenAI-compatible wrapper, CLI, MCP server, FastAPI observatory |
 
 ## 30-second start
@@ -115,6 +115,28 @@ print(gate.report(agent_id="planner").brier_score)
 print(gate.brief(agent_id="planner"))   # ready for the next system prompt
 ```
 
+### Automatic calibration injection
+
+The OpenAI-compatible wrapper can prepend the same calibration brief to the
+system message before the request, without mutating the caller's message list:
+
+```python
+from veritygate.sdk import wrap_openai_client
+
+client = wrap_openai_client(
+    OpenAI(),
+    policy="software_estimation",
+    agent_id="planner",
+    inject_feedback=True,      # opt-in; off by default
+    feedback_days=30,
+)
+response = client.chat.completions.create(model="...", messages=messages)
+```
+
+Injection is skipped until the ledger has at least five resolved predictions,
+is idempotent when the prompt already contains a calibration block, and still
+works for streaming requests (the response is passed through unchanged).
+
 ## MCP integration
 
 The MCP server speaks newline-delimited JSON-RPC 2.0 over stdio and exposes
@@ -163,6 +185,8 @@ veritygate due
 veritygate report --agent-id analyst --days 30
 veritygate brief --agent-id analyst
 veritygate policies
+veritygate anchor export --db ./.veritygate/ledger.db --out ./anchor
+veritygate anchor verify --anchor ./anchor/anchor.json --export ./anchor/ledger.jsonl
 veritygate serve --host 127.0.0.1 --port 8765
 veritygate demo
 ```
@@ -313,6 +337,10 @@ evaluates live drafts; without a key it exits 2 and writes nothing.
 - The append-only design detects corruption and hand-edited rows. An attacker
   with full write access can rewrite the entire chain; publish periodic export
   head hashes externally if you need adversarial tamper evidence.
+- `veritygate anchor export` writes a JSONL export plus an anchor file with the
+  head hash and export digest. `veritygate anchor verify` recomputes the chain
+  offline, so the anchor can be published to a Git release or a timestamping
+  service and checked later without the original machine.
 - The optional LLM judge is the only component that can make a network call.
   It is disabled by default and the operator chooses the provider.
 
@@ -323,7 +351,7 @@ veritygate/
   veritygate/
     extractor/        claim segmentation and six overclaim detectors
     gate/             policy loading, decisions, confidence adjustment, rewrite
-    ledger/           append-only SQLite event log with hash chain
+    ledger/           append-only event log, hash chain, read projections, anchors
     calibration/      Brier, ECE, log loss, reliability bins, feedback brief
     policies/         three built-in YAML policy packs
     sdk.py            facade, decorator, OpenAI-compatible wrapper

@@ -714,6 +714,7 @@ CONDITIONAL_MARKERS_EN: tuple[str, ...] = (
     "hypothetical",
     "if",
     "in case",
+    "otherwise",
     "scenario",
     "subject to",
     "unless",

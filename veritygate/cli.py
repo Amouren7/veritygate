@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import tempfile
+from collections.abc import Mapping
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Sequence
@@ -29,6 +30,7 @@ from veritygate import __version__
 from veritygate.config import DEFAULT_POLICY, default_db_path, resolve_db
 from veritygate.errors import LLMError, PolicyError, ValidationError, VerityGateError
 from veritygate.gate import list_builtin_policies
+from veritygate.ledger import Ledger
 from veritygate.sdk import VerityGate
 
 EXIT_OK = 0
@@ -327,6 +329,51 @@ def build_parser() -> argparse.ArgumentParser:
         description="List the built-in policy packs.",
     )
     policies.add_argument("--json", action="store_true", help="Print one JSON document.")
+
+    anchor = subparsers.add_parser(
+        "anchor",
+        parents=[common],
+        help="Export and verify tamper-evident ledger anchors.",
+        description=(
+            "Export the ledger as JSONL together with a head anchor, or verify "
+            "an export against its anchor."
+        ),
+    )
+    anchor_actions = anchor.add_subparsers(dest="anchor_command", metavar="ACTION")
+
+    anchor_export = anchor_actions.add_parser(
+        "export",
+        parents=[common],
+        help="Write an anchor and a JSONL export.",
+        description="Write ledger.jsonl and the matching anchor file into a directory.",
+    )
+    anchor_export.add_argument(
+        "--out",
+        required=True,
+        metavar="DIR",
+        help="Directory that receives ledger.jsonl and the anchor file.",
+    )
+    anchor_export.add_argument("--json", action="store_true", help="Print one JSON document.")
+
+    anchor_verify = anchor_actions.add_parser(
+        "verify",
+        parents=[common],
+        help="Verify an export against its anchor.",
+        description="Recompute the exported chain and compare it with the anchor head.",
+    )
+    anchor_verify.add_argument(
+        "--anchor",
+        required=True,
+        metavar="PATH",
+        help="Anchor file produced by 'anchor export'.",
+    )
+    anchor_verify.add_argument(
+        "--export",
+        required=True,
+        metavar="PATH",
+        help="Exported ledger.jsonl file.",
+    )
+    anchor_verify.add_argument("--json", action="store_true", help="Print one JSON document.")
 
     serve = subparsers.add_parser(
         "serve",
@@ -669,6 +716,135 @@ def _command_policies(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _anchor_api() -> tuple[Any, Any]:
+    """Return ``(build_anchor, verify_anchor)``, or ``(None, None)`` if absent."""
+    try:
+        from veritygate.ledger import build_anchor, verify_anchor
+    except ImportError:  # pragma: no cover - the anchor API ships with v0.1.1
+        return None, None
+    return build_anchor, verify_anchor
+
+
+def _anchor_value(payload: Mapping[str, Any], keys: Sequence[str]) -> Any:
+    """First present value among ``keys`` in a payload or its ``counts`` map."""
+    for key in keys:
+        value = payload.get(key)
+        if value not in (None, ""):
+            return value
+    counts = payload.get("counts")
+    if isinstance(counts, Mapping):
+        for key in keys:
+            value = counts.get(key)
+            if value not in (None, ""):
+                return value
+    return ""
+
+
+def _anchor_path(payload: Mapping[str, Any], fallback: Path) -> str:
+    """Anchor file path reported by an export payload."""
+    value = _anchor_value(payload, ("anchor_path", "anchor", "path", "file"))
+    if isinstance(value, (str, Path)) and str(value):
+        return str(value)
+    return str(fallback)
+
+
+def _anchor_filename() -> str:
+    """Anchor file name, taken from the ledger module when it is available."""
+    try:
+        from veritygate.ledger.anchor import ANCHOR_FILE
+    except ImportError:  # pragma: no cover - the anchor API ships with v0.1.1
+        return "anchor.json"
+    return str(ANCHOR_FILE)
+
+
+def _anchor_events(payload: Mapping[str, Any]) -> Any:
+    """Export/verify event count reported by an anchor payload."""
+    return _anchor_value(payload, ("event_count", "events", "lines", "line_count"))
+
+
+def _anchor_head(payload: Mapping[str, Any]) -> str:
+    """Head hash reported by an anchor payload."""
+    value = _anchor_value(payload, ("head_hash", "head", "record_hash"))
+    return value if isinstance(value, str) else ""
+
+
+def _command_anchor(args: argparse.Namespace) -> int:
+    action = getattr(args, "anchor_command", None)
+    if action == "export":
+        return _command_anchor_export(args)
+    if action == "verify":
+        return _command_anchor_verify(args)
+    _error("anchor requires an action: export or verify")
+    return EXIT_USAGE
+
+
+def _command_anchor_export(args: argparse.Namespace) -> int:
+    build_anchor, _ = _anchor_api()
+    if build_anchor is None:
+        _error("the ledger anchor API is unavailable in this build")
+        return EXIT_USAGE
+    out_dir = Path(args.out).expanduser()
+    ledger = Ledger(resolve_db(_db_argument(args)))
+    try:
+        payload = build_anchor(ledger, out_dir)
+    finally:
+        ledger.close()
+    if not isinstance(payload, Mapping):
+        _error("build_anchor returned an unexpected payload")
+        return EXIT_RUNTIME
+    if args.json:
+        _print_json(dict(payload))
+        return EXIT_OK
+    print("Anchor exported")
+    _print_rows(
+        (
+            ("path", _anchor_path(payload, out_dir / _anchor_filename())),
+            ("events", _anchor_events(payload)),
+            ("head hash", _anchor_head(payload)),
+        )
+    )
+    return EXIT_OK
+
+
+def _command_anchor_verify(args: argparse.Namespace) -> int:
+    _, verify_anchor = _anchor_api()
+    if verify_anchor is None:
+        _error("the ledger anchor API is unavailable in this build")
+        return EXIT_USAGE
+    anchor_path = Path(args.anchor).expanduser()
+    export_path = Path(args.export).expanduser()
+    try:
+        payload = verify_anchor(anchor_path, export_path)
+    except OSError as exc:
+        _error("cannot read anchor or export: {0}".format(exc))
+        return EXIT_RUNTIME
+    if not isinstance(payload, Mapping):
+        _error("verify_anchor returned an unexpected payload")
+        return EXIT_RUNTIME
+    ok = bool(payload.get("ok"))
+    if args.json:
+        _print_json(dict(payload))
+    else:
+        print("Anchor verify")
+        _print_rows(
+            (
+                ("anchor", str(anchor_path)),
+                ("export", str(export_path)),
+                ("ok", _yes_no(ok)),
+                ("events", _anchor_events(payload)),
+                ("head hash", _anchor_head(payload)),
+            )
+        )
+    if ok:
+        return EXIT_OK
+    errors = payload.get("errors")
+    messages = [str(item) for item in errors] if isinstance(errors, (list, tuple)) else []
+    for message in messages:
+        _error(message)
+    _error("anchor verification failed: {0} error(s)".format(len(messages)))
+    return EXIT_BLOCKED
+
+
 def _command_serve(args: argparse.Namespace) -> int:
     db = _db_argument(args)
     previous = os.environ.get("VERITYGATE_DB")
@@ -835,6 +1011,7 @@ _HANDLERS = {
     "report": _command_report,
     "brief": _command_brief,
     "policies": _command_policies,
+    "anchor": _command_anchor,
     "serve": _command_serve,
     "demo": _command_demo,
 }

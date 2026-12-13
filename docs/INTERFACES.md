@@ -286,6 +286,15 @@ class Ledger:
     def counts(self) -> dict[str, int]: ...
     def audit(self) -> AuditReport: ...
     def export_jsonl(self, path: str | Path) -> int: ...
+    def rebuild_projections(self) -> int: ...
+    @property
+    def projection_rebuilt(self) -> bool: ...
+    @property
+    def projection_error(self) -> str | None: ...
+
+def build_anchor(ledger: Ledger, directory: str | Path) -> dict[str, Any]: ...
+def verify_anchor(anchor_path: str | Path,
+                  export_path: str | Path) -> dict[str, Any]: ...
 ```
 
 Storage rules:
@@ -299,9 +308,12 @@ Storage rules:
    `record_hash` uses `models.chain_hash`.
 3. Append-only is enforced twice: no public mutation method, plus SQLite
    triggers that `RAISE(ABORT)` on `UPDATE` and `DELETE` of `events`.
-4. Predictions and verifications are reconstructed from events. The latest
-   verification by `seq` defines the status; earlier verifications remain
-   auditable. Verifying an unknown prediction raises `LedgerError`.
+4. Derived `predictions_projection` and `verifications_projection` tables are
+   written in the same transaction as each event and serve every read path.
+   The latest verification by `seq` defines the status; earlier verifications
+   remain auditable. Verifying an unknown prediction raises `LedgerError`.
+   `rebuild_projections()` recreates the derived tables from events, and
+   `audit()` reports projection drift as `projection:` errors.
 5. Record dict = `Prediction.to_dict()` plus
    `status`, `verification_count`, `latest_verification`, `due`, `resolved`,
    `outcome_credit`, `age_days`, `verifications`. The same shape is returned by
@@ -316,6 +328,11 @@ Storage rules:
 8. `export_jsonl` writes one object per event:
    `{"seq", "event_type", "event_id", "prediction_id", "prev_hash",
    "record_hash", "payload"}` and returns the line count.
+9. `build_anchor` writes `ledger.jsonl` and `anchor.json` (head hash, genesis
+   hash, counts, export size and SHA-256). `verify_anchor` recomputes the chain
+   offline from those two files and returns
+   `{"ok", "errors", "event_count", "prediction_count",
+   "verification_count", "head_hash", "export_sha256"}` without raising.
 9. Thread-safe: guard the connection with a lock and allow use from the web
    server. In-memory databases must keep one connection alive.
 10. Required tests: append and read, status derivation, re-verification,
@@ -399,6 +416,7 @@ class VerityGate:
     def due(self, at=None) -> list[dict]: ...
     def report(self, agent_id=None, *, domain=None, days=None) -> CalibrationReport: ...
     def brief(self, agent_id=None, *, days=30) -> str: ...
+    def prompt_feedback(self, agent_id=None, *, days=30) -> str | None: ...
     def close(self) -> None: ...
 
 class GuardedText(str):
@@ -411,7 +429,8 @@ def verity_guarded(func=None, *, gate=None, policy=DEFAULT_POLICY, db=None,
                    raise_on_block=False): ...
 class OverclaimBlocked(VerityGateError): ...
 def wrap_openai_client(client, *, gate=None, policy=DEFAULT_POLICY,
-                       db=None, agent_id="default", rewrite=True): ...
+                       db=None, agent_id="default", rewrite=True,
+                       inject_feedback=False, feedback_days=30): ...
 ```
 
 1. `guard` performs a rewriting check, injects the calibration brief when the
@@ -423,10 +442,14 @@ def wrap_openai_client(client, *, gate=None, policy=DEFAULT_POLICY,
    `chat.completions.create`, without importing the `openai` package. It
    replaces `choices[*].message.content` with the guarded text, attaches a
    `.verity` result when the response allows attributes, and exposes
-   `.last_result` on the wrapper.
+   `.last_result` on the wrapper. With `inject_feedback=True` it prepends or
+   merges `prompt_feedback()` into the system message before the request,
+   copy-on-write and idempotent, and skips injection below the minimum sample
+   count.
 4. CLI commands and exit codes:
    `check` (exit 3 with `--fail-on-block`), `predict`, `verify`, `list`,
-   `due`, `report`, `brief`, `policies`, `serve`, `demo`, `--version`.
+   `due`, `report`, `brief`, `policies`, `anchor export|verify`, `serve`,
+   `demo`, `--version`.
    `--json` prints one JSON document; human output uses simple aligned text.
    `demo` runs the full loop on a temporary database and prints summary lines.
 5. MCP server: newline-delimited JSON-RPC 2.0 over stdio. Implement
@@ -561,7 +584,7 @@ JSON shape:
 
 ```json
 {
-  "generated_at": "...", "mode": "offline", "version": "0.1.0",
+  "generated_at": "...", "mode": "offline", "version": "0.1.1",
   "dataset": {"samples": 64, "domains": {}, "positives": 40, "clean": 24},
   "config": {"policy_map": {}, "n_bins": 10},
   "metrics": {

@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-13T11:16:46Z",
+  "generated_at": "2026-12-13T12:04:20Z",
   "mode": "offline",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dataset": {
     "samples": 64,
     "domains": {
@@ -2079,12 +2079,12 @@
     ]
   },
   "failures": [],
-  "runtime_ms": 688,
+  "runtime_ms": 694,
   "environment": {
     "python": "3.14.6",
     "platform": "Windows-11-10.0.22631-SP0",
     "machine": "AMD64",
-    "veritygate": "0.1.0",
+    "veritygate": "0.1.1",
     "dataset_dir": "benchmarks/dataset"
   },
   "dataset_digest": "2db24a08c799fa19df282bd89a670dd4eae3f465f4068bd92eec3eb184a320be"

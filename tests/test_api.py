@@ -56,7 +56,7 @@ def test_health_reports_version_policies_and_counts(client):
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "ok"
-    assert payload["version"] == "0.1.0"
+    assert payload["version"] == "0.1.1"
     assert payload["policy_count"] >= 3
     assert isinstance(payload["ledger"]["counts"], dict)
     assert payload["ledger"]["counts"]["predictions"] == 0
@@ -444,7 +444,7 @@ def test_benchmark_passes_through_the_result_document(client, results_file):
     document = {
         "generated_at": "2026-12-13T10:00:00Z",
         "mode": "offline",
-        "version": "0.1.0",
+        "version": "0.1.1",
         "dataset": {"samples": 64},
         "config": {"n_bins": 10},
         "metrics": {

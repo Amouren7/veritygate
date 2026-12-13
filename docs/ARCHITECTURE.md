@@ -67,14 +67,14 @@ ledger's resolved predictions, which keeps scores reproducible and auditable.
 | Component | Responsibility | Key files |
 |---|---|---|
 | Extractor | Sentence segmentation, claim typing, forecast field recovery | `veritygate/extractor/` |
-| Detectors | Six overclaim families, deterministic rules plus optional LLM judge | `veritygate/extractor/detectors.py` |
+| Detectors | Six overclaim families, including probability and unit-aware contradictions, plus optional LLM judge | `veritygate/extractor/detectors.py` |
 | Gate | Policy loading, violation aggregation, block decision, risk score | `veritygate/gate/engine.py` |
 | Rewriter | Conservative, evidence-bounded rewrite that preserves stance | `veritygate/gate/rewriter.py` |
-| Ledger | Append-only SQLite event log with a global SHA-256 chain | `veritygate/ledger/store.py` |
+| Ledger | Append-only SQLite event log with a global SHA-256 chain, derived read projections and external anchors | `veritygate/ledger/store.py`, `veritygate/ledger/anchor.py` |
 | Calibration | Brier, ECE, log loss, reliability bins, trend windows | `veritygate/calibration/metrics.py` |
 | Feedback injector | Converts a calibration record into a short prompt block | `veritygate/calibration/feedback.py` |
-| SDK | `VerityGate` facade, decorator, OpenAI-compatible wrapper | `veritygate/sdk.py` |
-| CLI | `check`, `predict`, `verify`, `report`, `serve`, `demo` | `veritygate/cli.py` |
+| SDK | `VerityGate` facade, decorator, OpenAI-compatible wrapper with optional pre-request calibration injection | `veritygate/sdk.py` |
+| CLI | `check`, `predict`, `verify`, `report`, `anchor`, `serve`, `demo` | `veritygate/cli.py` |
 | MCP server | Four tools over newline-delimited JSON-RPC 2.0 stdio | `veritygate/mcp_server.py` |
 | Web API | FastAPI endpoints consumed by the observatory | `veritygate/web/app.py` |
 | Observatory | Four-view dark dashboard with hand-written SVG charts | `veritygate/web/static/` |
@@ -95,11 +95,35 @@ the chain order across predictions and verifications. SQLite triggers reject
 recomputes the whole chain and reports the first broken sequence number instead
 of raising.
 
+Reads do not replay the event log. Two derived tables,
+`predictions_projection` and `verifications_projection`, are written in the same
+transaction as each event; `get_prediction`, `list_predictions`, `list_due` and
+`counts` query those indexes. The event log remains the source of truth:
+projections can be rebuilt at any time with `rebuild_projections()`, and
+`audit()` compares every projection row against its event payload. A mismatch
+is reported as a `projection:` error rather than silently healed.
+
 Threat model: this design detects accidental corruption, hand-edited rows and
 out-of-order appends. It does not protect against an attacker who can rewrite
 the entire database and all hashes; that requires external anchoring. The
 recommended practice is to publish the head hash of a periodic JSONL export in
 a separate system (release notes, a signed commit, a timestamping service).
+
+## External anchoring
+
+`veritygate anchor export` writes two files:
+
+- `ledger.jsonl`: the event log, one JSON object per line;
+- `anchor.json`: event counts, the head hash, the genesis hash, the chain
+  algorithm, the export size and the SHA-256 digest of the export bytes.
+
+`veritygate anchor verify --anchor ... --export ...` runs offline. It
+recomputes every record hash, every `prev_hash` link, the sequence order, the
+head hash and the export digest. It returns a structured result and never
+raises on malformed input, so an anchor can be published anywhere (release
+notes, a timestamping service, another repository) and checked later without
+the original machine. Truncating the newest events is detectable only relative
+to a previously published anchor; that is the purpose of external anchoring.
 
 ## Calibration math
 
@@ -142,4 +166,6 @@ produce a dramatic-sounding verdict.
 | Rewrite instead of silent deletion | Preserves the author's stance while making uncertainty explicit |
 | Global event chain instead of per-prediction rows | Simple to verify, simple to export, no hidden mutation path |
 | Partial credit 0.5 | Standard forecasting convention; stated explicitly so scores are reproducible |
+| Derived read projections | Keeps event-log auditing simple while making single-record reads and filters index-level |
+| External anchor files | Turns the local hash chain into a publishable, offline-verifiable commitment without a service dependency |
 | Vanilla frontend | No supply chain, no build step, no CDN; the dashboard works offline |
